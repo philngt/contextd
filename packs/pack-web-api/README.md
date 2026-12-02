@@ -12,10 +12,10 @@ REST/GraphQL/gRPC API patterns. Bật khi service cung cấp HTTP endpoint, Grap
 
 ## Components
 
-- `rest`: REST endpoint patterns
+- `rest`: REST endpoint patterns (kích hoạt bởi `endpoint`, `GET /…`, `POST /…`, `@RestController`, ...)
 - `graphql`: GraphQL resolver patterns
 - `grpc`: gRPC service patterns
-- `api`: shared API concerns (validation, error shape, auth)
+- `api`: shared API concerns (validation, error shape, auth, idempotency)
 
 ## Constraints highlights
 

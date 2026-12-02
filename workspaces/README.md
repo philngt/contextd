@@ -29,6 +29,17 @@ User làm việc ở **nhiều công ty/dự án độc lập**, mỗi nơi có 
     └── pipeline/validator-rules.md
 ```
 
+## Workspace có sẵn trong repo
+
+| Workspace | Nội dung | Pack bật sẵn |
+|-----------|----------|--------------|
+| `default` | Seed library về chính contextd (citation, evidence, secrets gate, ...). | (none) |
+| `example-payments` | Ví dụ thực tế: nền tảng thanh toán hư cấu "Acme Pay" — contract idempotency, money amount, error shape, Kafka event; pattern outbox, idempotent consumer; ADR; refund workflow; runbook. Dùng để xem task → contract trên tri thức giống dự án thật, và làm mẫu cấu trúc khi tạo workspace mới. | `pack-event-driven`, `pack-web-api` |
+
+Hai workspace này được ship trong release và có golden fixture riêng
+(`{ws}/eval/golden-tasks/`), chạy trong CI. Các workspace khác dưới
+`workspaces/` bị `.gitignore` bỏ qua vì thường chứa tri thức nội bộ.
+
 ## Active workspace = thuộc tính của codebase, không phải của knowledge repo
 
 Mỗi codebase (project repo) tự khai báo nó dùng workspace nào trong `<project-root>/.contextd/config.json`:

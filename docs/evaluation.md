@@ -54,6 +54,16 @@ date is a load error rather than silently using the wall-clock date.
 
 Result files are runtime artifacts. Keep them under `.contextd/runs/` or another ignored path, not in workspace knowledge.
 
+## Shipped workspaces in CI
+
+The repo ships two workspaces with golden fixtures: `default` (contextd's own
+seed library) and `example-payments` (a fictional payments platform with REST
+and Kafka knowledge). CI runs both suites (`Run golden evals for shipped
+workspaces`), and `test_shipped_workspaces_pass_their_golden_eval` fails if any
+fixture of either workspace stops passing. A change to ranking, budgets or
+keywords therefore has to keep a realistic workspace green, not only the
+self-describing `default` one.
+
 ## Interpreting Failures
 
 - Missing expected docs usually means retrieval-map, keywords, or category budgeting drifted.

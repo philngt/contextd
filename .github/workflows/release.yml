@@ -95,6 +95,11 @@ jobs:
       - name: Check pattern indexes
         run: python scripts/check-patterns-index.py
 
+      - name: Run golden evals for shipped workspaces
+        run: |
+          python -m scripts.cli eval --golden --workspace default --text
+          python -m scripts.cli eval --golden --workspace example-payments --text
+
   # ---------------------------------------------------------------------------
   # Stage 1: Package source zip (legacy artifact + onboarding)
   # ---------------------------------------------------------------------------

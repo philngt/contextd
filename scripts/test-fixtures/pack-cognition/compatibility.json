@@ -59,7 +59,7 @@
       "validator_sha256": "b850188a5a39de0a705a1a47b116b1716bc22b29dcc44514d2637af70fee567e"
     },
     "pack-web-api": {
-      "contract_sha256": "94cf88880421bc2236a0cf718597928d619f021c27fd4f3e5d5d8361d92fbc1a",
+      "contract_sha256": "3e131753aa782ac3d5fa9d709260e5115f4b76d60f4efed23d6b2224c082db96",
       "validator_sha256": "bbf3ee60744ea70c81bb1cf7bb62f9092b4c8a544c6f1c30f7d2a0cf6d09dd3c"
     }
   },

@@ -1488,6 +1488,62 @@ def test_onboarding_and_readme_docs_consistency() -> None:
     print("  ok onboarding_and_readme_docs_consistency")
 
 
+SHIPPED_WORKSPACES = ("default", "example-payments")
+
+
+def test_shipped_workspaces_pass_their_golden_eval() -> None:
+    """Every workspace shipped in the repo keeps its own golden fixtures green."""
+    for workspace in SHIPPED_WORKSPACES:
+        fixtures = sorted((ROOT / "workspaces" / workspace / "eval" / "golden-tasks").glob("*.json"))
+        assert fixtures, f"{workspace} ships no golden fixtures"
+        with tempfile.TemporaryDirectory() as td:
+            report_path = Path(td) / f"{workspace}.json"
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc = cmd_eval.run(golden=True, workspace=workspace, cwd=str(ROOT),
+                                  fmt="json", output=str(report_path))
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+        failed = [item for item in report["results"] if item["status"] != "pass"]
+        assert rc == 0 and not failed, (workspace, failed)
+        assert report["summary"]["passed"] == len(fixtures), (workspace, report["summary"])
+    print("  ok shipped_workspaces_pass_their_golden_eval")
+
+
+def test_example_payments_workspace_selects_its_own_contracts() -> None:
+    """The example workspace routes payments tasks to its contracts, stays
+    isolated from `default`, and reports a gap for an off-domain task."""
+    packs = ["pack-event-driven", "pack-web-api"]
+    artifact = task_context_engine.build_context_artifact(
+        task="add partial refund endpoint POST /payments/{id}/refunds",
+        wiki_root=ROOT,
+        workspace="example-payments",
+        packs=packs,
+        project_dir=ROOT,
+    )
+    paths = {doc["path"] for doc in artifact["referenced_docs"]}
+    assert "workspaces/example-payments/platform/contracts/idempotency-key.md" in paths, paths
+    assert all(
+        path.startswith(("workspaces/example-payments/", "packs/")) for path in paths
+    ), paths
+
+    path, warnings = task_context_engine.resolve_contract_path(
+        "money-amount.v1", ROOT, "example-payments", packs,
+    )
+    assert path and path.relative_to(ROOT).as_posix() == (
+        "workspaces/example-payments/platform/contracts/money-amount.md"
+    ), (path, warnings)
+
+    off_domain = task_context_engine.build_context_artifact(
+        task="build a React dashboard for merchants",
+        wiki_root=ROOT,
+        workspace="example-payments",
+        packs=packs,
+        project_dir=ROOT,
+    )
+    assert off_domain["referenced_docs"] == [], off_domain["referenced_docs"]
+    assert any("pack-frontend-react" in gap["missing"] for gap in off_domain["gaps"]), off_domain["gaps"]
+    print("  ok example_payments_workspace_selects_its_own_contracts")
+
+
 def test_default_contract_index_and_demo_golden_fixture() -> None:
     path, warnings = task_context_engine.resolve_contract_path(
         "citation-format.v1", ROOT, "default", [],
@@ -2338,6 +2394,68 @@ def test_unused_budget_reallocated_only_to_strong_matches() -> None:
     print("  ok unused_budget_reallocated_only_to_strong_matches")
 
 
+def test_linked_contracts_follow_links_from_anchor_docs() -> None:
+    task = "add partial refund endpoint"
+    ws = "workspaces/default"
+    route = {"pack": "pack-demo", "direct_entry": True, "entry_index": 0}
+    candidates = [
+        # Anchor: routed by a pack; links the money contract the task never names.
+        _candidate(f"{ws}/platform/patterns/rest-api.md", "pattern",
+                   "# REST API\n\nEndpoint rules. Money follows "
+                   "[money-amount](../contracts/money-amount.md).\n",
+                   pack_retrieval_route=route),
+        # Index file links everything but is never an anchor.
+        _candidate(f"{ws}/projects/refunds/knowledge-map.md", "project",
+                   "# Knowledge Map: refunds\n\nPartial refund endpoint docs: "
+                   "[events](../../platform/contracts/payment-events.md).\n"),
+        _candidate(f"{ws}/platform/contracts/money-amount.md", "contract",
+                   "# Money amount\n\nIntegers in minor units.\n"),
+        _candidate(f"{ws}/platform/contracts/payment-events.md", "contract",
+                   "# Payment events\n\nTopics and envelope.\n"),
+        _candidate(f"{ws}/platform/patterns/partial-refund-notes.md", "pattern",
+                   "# Partial refund notes\n\nEndpoint and refund notes.\n"),
+    ]
+    selected, trace, budget = task_context_engine._rank_budget_trace(candidates, task, [])
+    paths = {doc["path"] for doc in selected}
+    assert f"{ws}/platform/contracts/money-amount.md" in paths, paths
+    assert f"{ws}/platform/contracts/payment-events.md" not in paths, paths
+    money = next(item for item in trace["selected_docs"] if item["path"].endswith("money-amount.md"))
+    assert money["linked_from"] == [f"{ws}/platform/patterns/rest-api.md"], money
+    assert "linked_from_selected" in money["relevance"]["basis"], money
+    assert budget["linked_contracts"] == 1 and budget["displaced_docs"] == 0, budget
+
+    # With max_docs full, the lowest-ranked plain doc makes room; the anchor stays.
+    selected, trace, budget = task_context_engine._rank_budget_trace(
+        candidates, task, [], max_docs=3,
+    )
+    paths = {doc["path"] for doc in selected}
+    assert f"{ws}/platform/patterns/rest-api.md" in paths, paths
+    assert f"{ws}/platform/contracts/money-amount.md" in paths, paths
+    displaced = [item for item in trace["dropped_docs"]
+                 if item["selection_reason"] == "displaced_by_linked_contract"]
+    assert len(displaced) == 1, trace["dropped_docs"]
+    assert displaced[0]["displaced_by"] == f"{ws}/platform/contracts/money-amount.md", displaced
+    assert budget["displaced_docs"] == 1, budget
+    print("  ok linked_contracts_follow_links_from_anchor_docs")
+
+
+def test_queue_degradation_is_incident_and_rest_phrasing_routes_web_api() -> None:
+    detect = task_context_engine.detect_intent
+    assert detect("consumer lag on refunds.v1 and DLQ growing") == "incident"
+    assert detect("refunds stuck in PENDING, refund worker backlog growing") == "incident"
+    # Building DLQ handling or a timeout is still feature work.
+    assert detect("add DLQ handling to the refund consumer") == "implement_feature"
+    assert detect("add feature flag for refunds") == "implement_feature"
+
+    components = task_context_engine.detect_components
+    assert components("create GET /refunds/{id} endpoint", ROOT, ["pack-web-api"]) == ["rest"]
+    assert components("add idempotency to the payouts endpoint", ROOT,
+                      ["pack-web-api"]) == ["api", "rest"]
+    assert components("add partial refund endpoint POST /payments/{id}/refunds", ROOT,
+                      ["pack-web-api"]) == ["rest"]
+    print("  ok queue_degradation_is_incident_and_rest_phrasing_routes_web_api")
+
+
 def test_no_relevant_knowledge_gap_suggests_inactive_packs() -> None:
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
@@ -2507,6 +2625,7 @@ def test_package_release_dry_run_shape() -> None:
     assert stage is not None, proc.stdout
     try:
         assert (stage / "workspaces" / "default" / "workspace.md").is_file()
+        assert (stage / "workspaces" / "example-payments" / "workspace.md").is_file()
         assert (stage / "workspaces" / "README.md").is_file()
         assert not (stage / "build").exists()
         assert not (stage / "dist").exists()
@@ -2582,6 +2701,8 @@ def run() -> int:
         test_thesis_hardening_docs_and_release_mapping,
         test_onboarding_and_readme_docs_consistency,
         test_default_contract_index_and_demo_golden_fixture,
+        test_shipped_workspaces_pass_their_golden_eval,
+        test_example_payments_workspace_selects_its_own_contracts,
         test_doctor_and_adapter_drift_checks,
         test_codex_agents_use_json_canonical_artifact,
         test_pack_ui_ux_rules,
@@ -2600,6 +2721,8 @@ def run() -> int:
         test_relevance_floor_drops_docs_without_topical_evidence,
         test_unused_budget_reallocated_only_to_strong_matches,
         test_no_relevant_knowledge_gap_suggests_inactive_packs,
+        test_linked_contracts_follow_links_from_anchor_docs,
+        test_queue_degradation_is_incident_and_rest_phrasing_routes_web_api,
         test_trace_hook_accepts_agent_tool_and_wrapped_response,
         test_trace_uses_contextd_runs_and_renderer_fallback,
         test_package_release_dry_run_shape,

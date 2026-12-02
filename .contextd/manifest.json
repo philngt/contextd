@@ -753,7 +753,7 @@
       "name": "pack-web-api",
       "manifest_version": 2,
       "description": "REST/GraphQL/gRPC API patterns — input validation, error shape, idempotency, auth boundary, no info leak",
-      "version": "1.1.1",
+      "version": "1.2.0",
       "status": "stable",
       "category": "engineering",
       "reviewed_on": "2026-08-20",

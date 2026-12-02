@@ -1,0 +1,12 @@
+{
+  "contracts": {
+    "api-error-shape": "api-error-shape.md",
+    "api-error-shape.v1": "api-error-shape.md",
+    "idempotency-key": "idempotency-key.md",
+    "idempotency-key.v1": "idempotency-key.md",
+    "money-amount": "money-amount.md",
+    "money-amount.v1": "money-amount.md",
+    "payment-events": "payment-events.md",
+    "payment-events.v1": "payment-events.md"
+  }
+}

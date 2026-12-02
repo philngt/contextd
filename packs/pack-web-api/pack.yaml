@@ -1,6 +1,6 @@
 name: pack-web-api
 manifest_version: 2
-version: 1.1.1
+version: 1.2.0
 description: REST/GraphQL/gRPC API patterns — input validation, error shape, idempotency, auth boundary, no info leak
 status: stable
 category: engineering
@@ -17,10 +17,10 @@ components:
   - api
 
 keywords:
-  rest: ["rest api", "http endpoint", "@RestController", "@GetMapping", "@PostMapping", "@PutMapping", "@DeleteMapping", "@RequestMapping", "route handler"]
+  rest: ["rest api", "http endpoint", "endpoint", "endpoints", "GET /", "POST /", "PUT /", "PATCH /", "DELETE /", "@RestController", "@GetMapping", "@PostMapping", "@PutMapping", "@DeleteMapping", "@RequestMapping", "route handler"]
   graphql: [graphql, "graphql resolver", "graphql schema", "graphql query", "graphql mutation"]
   grpc: [grpc, protobuf, ".proto", "grpc stub"]
-  api: ["api boundary", "api middleware", "@Valid", "@RequestBody", openapi, swagger]
+  api: ["api boundary", "api middleware", "@Valid", "@RequestBody", openapi, swagger, idempotency, "idempotency key", "idempotency-key", "error response", "error shape"]
 
 files:
   constraints: agents/constraints.md

@@ -4,6 +4,63 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased — Retrieval fixes found by the example workspace
+
+### Fixed
+
+- Queue and worker degradation is classified as an incident. "consumer lag on
+  refunds.v1 and DLQ growing" used to be `implement_feature` ("consumer" was
+  the only keyword hit), so runbooks were never candidates. New incident
+  signals: `lag`, `consumer lag`, `stuck`, `backlog growing`,
+  `growing backlog`, `queue depth`, `degraded`. Bare `dlq`, `dead letter` and
+  `timeout` stay out because they also name features to build.
+- `pack-web-api` 1.2.0 recognises natural REST phrasing: `endpoint(s)`,
+  `GET /`, `POST /`, `PUT /`, `PATCH /`, `DELETE /` route to `rest`, and
+  `idempotency`, `idempotency key`, `error response`, `error shape` route to
+  `api`. Before, only phrases such as "rest api" or `@PostMapping` activated
+  the pack, so its retrieval map was unused for most tasks.
+
+### Added
+
+- Linked contracts: contracts linked from selected anchor docs (pack route,
+  OES evidence or a task term in the file name; never index files) are added
+  after ranking, up to two per build, even below the relevance floor or past
+  the contract budget. When `max_docs` is full they displace the lowest-ranked
+  plain doc. Traced as `linked_from`, `displaced_by`,
+  `displaced_by_linked_contract`, and counted in `budget_report`.
+- `example-payments`: `auth-middleware` pattern (routed by `pack-web-api`'s
+  `api` component) and six golden fixtures that pin the three fixes; five of
+  them fail before this change.
+
+### Changed
+
+- `example-payments` fixture `refund-endpoint-idempotency` now expects the
+  three contracts an endpoint must follow (`idempotency-key`, `money-amount`,
+  `api-error-shape`) plus `rest-api`. The refund workflow moved to the new
+  `partial-refund-business-rules` fixture: with seven docs maximum, the
+  endpoint task now spends its slots on the contracts.
+
+## Unreleased — Realistic example workspace
+
+### Added
+
+- `workspaces/example-payments`: a fictional payments platform ("Acme Pay")
+  with contracts (`idempotency-key`, `money-amount`, `api-error-shape`,
+  `payment-events`), patterns (`kafka-event-processing`, `transactional-outbox`,
+  `rest-api`), three ADRs, a refund workflow, a project map with a service doc,
+  a requirement and two runbooks. It enables `pack-event-driven` and
+  `pack-web-api`, whose retrieval maps route to its pattern and contract files.
+- Seven golden fixtures for it, including one off-domain task.
+- CI step "Run golden evals for shipped workspaces" and test
+  `test_shipped_workspaces_pass_their_golden_eval`. Before this, no CI job ran
+  the repo's own golden fixtures; only synthetic fixtures in unit tests.
+
+### Changed
+
+- Release packages ship `workspaces/example-payments/` next to `default/`.
+- `.gitignore` keeps `workspaces/example-payments` tracked; other workspaces
+  stay ignored.
+
 ## Unreleased — Relevance floor and honest gaps
 
 ### Fixed

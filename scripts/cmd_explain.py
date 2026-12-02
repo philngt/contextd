@@ -28,6 +28,10 @@ def _relevance_note(doc: dict) -> str:
         note += f" terms={terms}"
     if doc.get("budget_reallocated"):
         note += " budget_reallocated=true"
+    if doc.get("linked_from"):
+        note += " linked_from=" + ",".join(doc["linked_from"])
+    if doc.get("displaced_by"):
+        note += f" displaced_by={doc['displaced_by']}"
     return note
 
 
