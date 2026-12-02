@@ -142,7 +142,7 @@ inputs, role separation, contract priority, omitted dependencies, report caps,
 nonmutation, hashes, and schema validity. Integration tests cover the actual
 snapshot/frontmatter/config/CLI path, no second source read, source drift,
 workspace escape, runtime exclusions, and default versus strict exit behavior.
-The Graph Projection workflow runs both suites on Python 3.10 and 3.12.
+The Graph Projection workflow runs both suites on Python 3.10 and 3.14.
 
 Later slices require separate contracts and evidence before becoming defaults:
 

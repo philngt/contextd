@@ -71,4 +71,4 @@ and older-artifact rebuild requirements are unchanged.
 Each commit is compiled and checked with the full `scripts/test_*.py` suite,
 strict wiki lint, pattern indexes and `git diff --check` before publication.
 The new regression module is included in the existing runtime-boundaries CI
-entry point. Normal PR CI runs on Python 3.10 and 3.12.
+entry point. Normal PR CI runs on Python 3.10, 3.12 and 3.14.
