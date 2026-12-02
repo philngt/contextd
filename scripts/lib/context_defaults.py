@@ -288,3 +288,46 @@ WORKSTREAM_PRECEDENCE = [
     "security", "ops", "quality", "business_analysis",
     "product", "design", "domain_research", "engineering",
 ]
+
+# Relevance floor for referenced docs.
+#
+# A candidate is eligible for selection only when it has explicit routing
+# (pack retrieval route, OES evidence, lifecycle replacement) or topical term
+# evidence. Term evidence uses the same weights as ranking: +10 when a task
+# term is in the file name, +3 when it is in the first 800 characters, +1 when
+# it only appears later in the body. The floor of 3 therefore requires at least
+# one task term in the file name or opening; body-only mentions are not enough.
+RELEVANCE_MIN_TERM_SCORE = 3
+
+# Slots left unused under max_docs after category budgets are applied may be
+# given to eligible docs that a full category budget dropped, but only when
+# the doc is named after a task term (file-name hit) and at least this many
+# distinct task terms appear in its file name or opening. Common words such as
+# "context" in a doc's opening are not enough on their own.
+REALLOCATION_MIN_DISTINCT_TERMS = 2
+
+# Task words that say what to do rather than what the task is about. They still
+# take part in ranking, but they do not count as topical evidence on their own.
+GENERIC_TASK_TERMS = frozenset({
+    # actions
+    "add", "adds", "adding", "fix", "fixes", "fixing", "implement", "create",
+    "build", "write", "update", "change", "make", "support", "enable",
+    "introduce", "remove", "delete", "prepare", "improve", "refactor",
+    "restructure", "organize", "design", "review", "check", "verify",
+    "assess", "audit", "debug", "investigate", "analyze", "analyse",
+    "help", "need", "needs", "use", "using", "run",
+    # problem words
+    "bug", "bugs", "broken", "breaks", "error", "errors", "crash", "fails",
+    "failing", "failure", "exception", "issue", "issues", "problem",
+    # fillers
+    "new", "feature", "features", "task", "work", "what", "which", "when",
+    "where", "should", "would", "could", "can", "about", "after", "before",
+    "then", "than", "also", "some", "any", "all", "our", "your", "their",
+    "have", "has", "had", "are", "was", "were", "been", "will", "not",
+    "how", "why", "who", "next", "way",
+    # Vietnamese function words (3+ characters, as tokenized)
+    "cho", "không", "khong", "lại", "lai", "làm", "lam", "nên", "nen",
+    "của", "cua", "được", "duoc", "với", "voi", "này", "nay", "các", "cac",
+    "những", "nhung", "một", "mot", "đang", "dang", "tôi", "toi", "bạn",
+    "ban", "thì", "thi", "để", "rồi", "roi", "gì",
+})

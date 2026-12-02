@@ -29,7 +29,7 @@ only Global Principles plus matched component knowledge. This avoids making pack
 ownership depend on accidental English/Vietnamese word overlap.
 
 - `referenced_docs`: selected docs and sliced content.
-- `gaps`: missing contracts, missing pack docs, unsafe retrieval-map paths, or other non-guessed context.
+- `gaps`: missing contracts, missing pack docs, unsafe retrieval-map paths, no relevant workspace knowledge (with suggested packs), or other non-guessed context.
 - `warnings`: compatibility, redaction, or runtime advisory messages.
 - `synapse`: reference to the rebuildable workspace lifecycle graph.
 - `context_projection`: selected long-term knowledge node IDs, states, and relevant typed edges.
@@ -75,6 +75,37 @@ alias for selected referenced content.
 
 `contextd explain` is the easiest way to inspect this because it includes selected and dropped docs with reasons.
 
+## Relevance Floor and Budget Reallocation
+
+Ranking orders candidates; it does not decide whether a candidate is about the
+task. Without a floor, an off-domain task (for example a Kafka task in a
+workspace with no messaging knowledge) would fill its slots with whatever
+scored highest from category priority alone. Selection therefore runs in two
+passes:
+
+1. **Relevance floor.** A candidate can be selected only with at least one
+   basis, recorded in `selection_trace[*].relevance.basis`:
+   - `pack_route`: an active pack's retrieval map routes to it;
+   - `oes_evidence`: a validated OES graph routes to it;
+   - `lifecycle_replacement`: it replaces a matched deprecated node;
+   - `task_terms`: a non-generic task term is in its file name or its first
+     800 characters (term score of at least `RELEVANCE_MIN_TERM_SCORE`).
+   Action and filler words (`fix`, `add`, `should`, Vietnamese function words,
+   ...) still affect ranking but never count as topical evidence on their own.
+   Candidates that miss the floor are dropped with `below_relevance_floor`.
+2. **Budget reallocation.** When category budgets leave slots free under
+   `max_docs`, a doc dropped with `category_budget_exhausted` can take one if it
+   is named after a task term and matches at least
+   `REALLOCATION_MIN_DISTINCT_TERMS` distinct task terms in its name or opening.
+   Such docs carry `budget_reallocated: true`, and
+   `budget_report.reallocated_docs` counts them.
+
+When candidates exist but none clears the floor, `referenced_docs` is empty and
+`gaps` contains a `retrieval` entry starting with "No workspace knowledge is
+relevant to this task". It lists `task_terms` and `suggested_packs`: inactive
+packs whose routing keywords appear in the task. That is the expected output
+for an off-domain task; the `off-domain-*` golden fixtures pin it.
+
 ## Safety Guard
 
 Runtime reads block obvious secret-bearing paths before reading content, including `.env`, key/certificate files, `secrets/`, `credentials/`, and common production credential config names.
@@ -104,7 +135,7 @@ Start with:
 1. `summary.budget_report`: referenced/static/total cost and whether selected
    docs hit max-doc or category limits.
 2. `selection_trace.selected_docs`: the docs the runtime actually emitted.
-3. `selection_trace.dropped_docs`: docs that were considered but lost to score, duplicate detection, category budget, max docs, or safety policy.
+3. `selection_trace.dropped_docs`: docs that were considered but lost to score, the relevance floor, duplicate detection, category budget, max docs, or safety policy.
 4. `artifact.gaps`: missing required docs, unsafe paths, unresolved placeholders, or invalid contract-index entries.
 5. `artifact.source_hashes`: whether the artifact reflects the source files you expected.
 6. `artifact.context_projection`: selected node lifecycle/freshness and typed edges.
