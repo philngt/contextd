@@ -16,6 +16,21 @@ from lib import task_context_engine, decision_context, oes_context  # noqa: E402
 from lib.stdio import configure_stdio  # noqa: E402
 
 
+def _relevance_note(doc: dict) -> str:
+    """Why the doc cleared (or missed) the relevance floor, and any reallocation."""
+    relevance = doc.get("relevance")
+    if not relevance:
+        return ""
+    basis = ",".join(relevance.get("basis") or []) or "none"
+    terms = ",".join(relevance.get("matched_terms") or [])
+    note = f" relevance={basis}"
+    if terms:
+        note += f" terms={terms}"
+    if doc.get("budget_reallocated"):
+        note += " budget_reallocated=true"
+    return note
+
+
 def _render_text(payload: dict) -> str:
     summary = payload["summary"]
     trace = payload.get("selection_trace") or {}
@@ -66,7 +81,7 @@ def _render_text(payload: dict) -> str:
         lines.append(
             f"- {doc['path']} [{doc['category']}] "
             f"score={doc['selection_score']} reason={doc['selection_reason']}"
-            f"{state_note}{oes_note}{redacted}"
+            f"{_relevance_note(doc)}{state_note}{oes_note}{redacted}"
         )
         for citation in doc.get("oes_evidence") or []:
             reference = f"{citation['source_path']}:{citation['locator']}"
@@ -100,7 +115,7 @@ def _render_text(payload: dict) -> str:
         lines.append(
             f"- {doc['path']} [{doc['category']}] "
             f"score={doc['selection_score']} reason={doc['selection_reason']}"
-            f"{state_note}{oes_note}"
+            f"{_relevance_note(doc)}{state_note}{oes_note}"
         )
     if len(dropped) > 30:
         lines.append(f"- ... {len(dropped) - 30} more")

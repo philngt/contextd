@@ -23,7 +23,20 @@ Fields:
 - `expected_categories`: categories that must appear
 - `forbidden_docs`: path globs that must not be selected
 - `expected_gaps`: substrings that must appear in gaps
+- `max_referenced_docs`: optional upper bound on selected referenced docs; use
+  `0` for off-domain tasks where the workspace has no relevant knowledge and the
+  correct output is a gap, not unrelated documents
 - `policy_expectation`: expected governance status, usually `ok`
+
+### Negative (off-domain) fixtures
+
+Selection quality includes not selecting anything when nothing is relevant.
+Referenced docs must clear a relevance floor: a pack retrieval route, OES
+evidence, a lifecycle replacement, or a non-generic task term in the file name
+or opening (`RELEVANCE_MIN_TERM_SCORE` in `scripts/lib/context_defaults.py`).
+When every candidate falls below it, the artifact carries a `retrieval` gap that
+names the task terms and any inactive packs whose keywords match the task.
+Fixtures named `off-domain-*` pin that behaviour with `max_referenced_docs: 0`.
 
 ## CLI
 

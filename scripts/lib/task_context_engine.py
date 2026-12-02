@@ -28,6 +28,9 @@ from .context_defaults import (
     WORKSTREAM_PRIORITY,
     INTENT_PRECEDENCE,
     WORKSTREAM_PRECEDENCE,
+    GENERIC_TASK_TERMS,
+    RELEVANCE_MIN_TERM_SCORE,
+    REALLOCATION_MIN_DISTINCT_TERMS,
 )
 from . import context_policy, synapse_engine, decision_context, oes_context
 from . import context_output
@@ -235,6 +238,56 @@ def detect_components(task: str, wiki_root: Path, packs: List[str]) -> List[str]
             if any(_matches(word, task) for word in words):
                 components.add(component)
     return sorted(components)
+
+
+def inactive_pack_suggestions(task: str, wiki_root: Path, packs: List[str]) -> List[Dict]:
+    """Packs under `wiki_root/packs` that are not active but whose routing
+    keywords appear in the task. Sorted by pack name; malformed manifests are
+    skipped because an inactive pack must never break a build."""
+    packs_dir = wiki_root / "packs"
+    if not packs_dir.is_dir():
+        return []
+    active = set(packs)
+    suggestions: List[Dict] = []
+    for pack_dir in sorted(packs_dir.iterdir(), key=lambda p: p.name):
+        if pack_dir.name in active or pack_dir.is_symlink():
+            continue
+        manifest_path = pack_dir / "pack.yaml"
+        if not manifest_path.is_file():
+            continue
+        try:
+            keywords = _parse_pack_keywords(manifest_path)
+        except (ValueError, RuntimeError):
+            continue
+        matched = sorted({
+            word for words in keywords.values() for word in words
+            if _matches(word.lower(), task.lower())
+        })
+        if matched:
+            suggestions.append({"pack": pack_dir.name, "matched_keywords": matched})
+    return suggestions
+
+
+def _no_relevant_knowledge_gap(task: str, components: List[str], wiki_root: Path,
+                               packs: List[str]) -> Dict:
+    terms = sorted(set(_topical_terms(_keywords(task, components))))
+    suggestions = inactive_pack_suggestions(task, wiki_root, packs)
+    missing = (
+        "No workspace knowledge is relevant to this task "
+        f"(task terms: {', '.join(terms) if terms else '(none)'})"
+    )
+    if suggestions:
+        missing += "; inactive packs that cover it: " + ", ".join(
+            f"{item['pack']} ({', '.join(item['matched_keywords'])})"
+            for item in suggestions
+        )
+    return {
+        "category": "retrieval",
+        "missing": missing,
+        "blocking_hint": False,
+        "task_terms": terms,
+        "suggested_packs": suggestions,
+    }
 
 
 def detect_scope(task: str, wiki_root: Path, workspace: str) -> Tuple[Optional[str], Optional[str]]:
@@ -774,6 +827,58 @@ def _keywords(task: str, components: List[str]) -> List[str]:
     return sorted(set(words + [c.lower() for c in components]))
 
 
+def _topical_terms(words: Iterable[str]) -> List[str]:
+    """Task words that describe the subject of the task, not the action."""
+    return [word for word in words if word not in GENERIC_TASK_TERMS]
+
+
+def _term_evidence(doc: Dict, words: Iterable[str]) -> Tuple[int, List[str]]:
+    """Score how strongly the doc itself is about the task's topical terms.
+
+    Uses the ranking weights: file name +10, first 800 characters +3,
+    later body +1. Returns the score and the matched terms with location.
+    """
+    text = doc["content_full"].lower()
+    name = Path(doc["path"]).stem.lower()
+    score = 0
+    matched: List[str] = []
+    for word in _topical_terms(words):
+        if _matches(word, name):
+            score += 10
+            matched.append(f"{word}@name")
+        if _matches(word, text[:800]):
+            score += 3
+            matched.append(f"{word}@head")
+        elif _matches(word, text):
+            score += 1
+            matched.append(f"{word}@body")
+    return score, matched
+
+
+def _relevance(doc: Dict, words: List[str]) -> Dict:
+    """Explain why a candidate may (or may not) be selected for this task."""
+    term_score, matched = _term_evidence(doc, words)
+    basis: List[str] = []
+    if doc.get("pack_retrieval_route"):
+        basis.append("pack_route")
+    if doc.get("oes_evidence"):
+        basis.append("oes_evidence")
+    if doc.get("synapse_expansion"):
+        basis.append("lifecycle_replacement")
+    if term_score >= RELEVANCE_MIN_TERM_SCORE:
+        basis.append("task_terms")
+    strong_terms = sorted({
+        hit.rsplit("@", 1)[0] for hit in matched if not hit.endswith("@body")
+    })
+    return {
+        "eligible": bool(basis),
+        "basis": basis,
+        "term_score": term_score,
+        "matched_terms": matched,
+        "strong_terms": strong_terms,
+    }
+
+
 def _score(doc: Dict, words: List[str]) -> int:
     text = doc["content_full"].lower()
     name = Path(doc["path"]).stem.lower()
@@ -816,7 +921,8 @@ def _estimate_tokens(text: str) -> int:
     return max(1, (len(text) + 3) // 4)
 
 
-def _trace_doc(doc: Dict, score: int, reason: str) -> Dict:
+def _trace_doc(doc: Dict, score: int, reason: str,
+               relevance: Optional[Dict] = None) -> Dict:
     estimated_content = doc.get("content_full", "")
     if doc.get("oes_evidence"):
         estimated_content = (
@@ -842,6 +948,12 @@ def _trace_doc(doc: Dict, score: int, reason: str) -> Dict:
     if doc.get("oes_evidence"):
         item["oes_evidence"] = doc["oes_evidence"]
         item["oes_score_adjustment"] = OES_ROUTE_SCORE
+    if relevance is not None:
+        item["relevance"] = {
+            "basis": relevance["basis"],
+            "term_score": relevance["term_score"],
+            "matched_terms": relevance["matched_terms"],
+        }
     return item
 
 
@@ -849,7 +961,7 @@ def _rank_budget_trace(candidates: List[Dict], task: str, components: List[str],
                        workstream: str = "engineering",
                        max_docs: int = 7) -> Tuple[List[Dict], Dict, Dict]:
     words = _keywords(task, components)
-    scored = [(doc, _score(doc, words)) for doc in candidates]
+    scored = [(doc, _score(doc, words), _relevance(doc, words)) for doc in candidates]
     ranked = sorted(
         scored,
         key=lambda item: (-item[1], PRIORITY.get(item[0]["category"], 9), item[0]["path"]),
@@ -857,29 +969,59 @@ def _rank_budget_trace(candidates: List[Dict], task: str, components: List[str],
 
     budgets = WORKSTREAM_BUDGETS.get(workstream, CATEGORY_BUDGETS)
     used_by_category: Dict[str, int] = {}
+    selected_paths: set[str] = set()
+    # Pass 1: rank order under category budgets, skipping docs with no
+    # topical evidence and no explicit route.
+    reasons: List[str] = []
+    for doc, score, relevance in ranked:
+        category = doc["category"]
+        reason = "selected"
+        if doc["path"] in selected_paths:
+            reason = "duplicate_path"
+        elif not relevance["eligible"]:
+            reason = "below_relevance_floor"
+        elif len(selected_paths) >= max_docs:
+            reason = "max_docs_exhausted"
+        elif used_by_category.get(category, 0) >= budgets.get(category, 1):
+            reason = "category_budget_exhausted"
+        if reason == "selected":
+            selected_paths.add(doc["path"])
+            used_by_category[category] = used_by_category.get(category, 0) + 1
+        reasons.append(reason)
+
+    # Pass 2: give slots still free under max_docs to strongly matching docs
+    # that a full category budget dropped, in rank order.
+    reallocated: set[int] = set()
+    for index, (doc, score, relevance) in enumerate(ranked):
+        if len(selected_paths) >= max_docs:
+            break
+        if reasons[index] != "category_budget_exhausted":
+            continue
+        if not any(hit.endswith("@name") for hit in relevance["matched_terms"]):
+            continue
+        if len(relevance["strong_terms"]) < REALLOCATION_MIN_DISTINCT_TERMS:
+            continue
+        if doc["path"] in selected_paths:
+            continue
+        reasons[index] = "selected"
+        reallocated.add(index)
+        selected_paths.add(doc["path"])
+        category = doc["category"]
+        used_by_category[category] = used_by_category.get(category, 0) + 1
+
     selected: List[Dict] = []
     selected_trace: List[Dict] = []
     dropped_trace: List[Dict] = []
     considered_trace: List[Dict] = []
-    seen: set[str] = set()
-
-    for doc, score in ranked:
-        category = doc["category"]
-        reason = "selected"
-        if doc["path"] in seen:
-            reason = "duplicate_path"
-        elif len(selected) >= max_docs:
-            reason = "max_docs_exhausted"
-        elif used_by_category.get(category, 0) >= budgets.get(category, 1):
-            reason = "category_budget_exhausted"
-
-        trace_item = _trace_doc(doc, score, reason)
+    for index, (doc, score, relevance) in enumerate(ranked):
+        reason = reasons[index]
+        trace_item = _trace_doc(doc, score, reason, relevance)
+        if index in reallocated:
+            trace_item["budget_reallocated"] = True
         considered_trace.append(trace_item)
         if reason == "selected":
             selected.append(doc)
             selected_trace.append(trace_item)
-            seen.add(doc["path"])
-            used_by_category[category] = used_by_category.get(category, 0) + 1
         else:
             dropped_trace.append(trace_item)
 
@@ -910,6 +1052,11 @@ def _rank_budget_trace(candidates: List[Dict], task: str, components: List[str],
         },
         "used_by_category": dict(sorted(used_by_category.items())),
         "drops_by_reason": dict(sorted(drops_by_reason.items())),
+        "reallocated_docs": len(reallocated),
+        "relevance_policy": {
+            "min_term_score": RELEVANCE_MIN_TERM_SCORE,
+            "reallocation_min_distinct_terms": REALLOCATION_MIN_DISTINCT_TERMS,
+        },
     }
     trace = {
         "workstream": workstream,
@@ -1407,6 +1554,10 @@ def build_context_result(
     selected, selection_trace, budget_report = _rank_budget_trace(
         candidates, task, components, workstream=workstream,
     )
+    if candidates and not selected:
+        # Every candidate fell below the relevance floor: report it instead of
+        # handing the agent unrelated documents.
+        gaps.append(_no_relevant_knowledge_gap(task, components, wiki_root, packs))
     docs = [_slice_doc(doc) for doc in selected]
     static_docs = _collect_static_context(
         wiki_root,

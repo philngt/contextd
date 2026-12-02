@@ -60,6 +60,12 @@ def _score_fixture(fixture: Dict, artifact: Dict) -> Dict:
     for expected in fixture.get("expected_gaps") or []:
         if not _gaps_match(artifact.get("gaps") or [], str(expected)):
             errors.append(f"expected gap not found: {expected}")
+    max_docs = fixture.get("max_referenced_docs")
+    if isinstance(max_docs, int) and not isinstance(max_docs, bool) and len(paths) > max_docs:
+        errors.append(
+            f"selected {len(paths)} referenced docs, expected at most {max_docs}: "
+            + ", ".join(paths)
+        )
 
     expected_policy = fixture.get("policy_expectation")
     if expected_policy:

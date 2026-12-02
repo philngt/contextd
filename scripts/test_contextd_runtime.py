@@ -2259,6 +2259,124 @@ def test_migrate_config_roundtrip_and_no_clobber() -> None:
     print("  ok migrate_config_roundtrip_and_no_clobber")
 
 
+def _candidate(path: str, category: str, text: str, **extra) -> dict:
+    doc = {
+        "path": path,
+        "category": category,
+        "content_full": text,
+        "source_hash": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+    }
+    doc.update(extra)
+    return doc
+
+
+def test_relevance_floor_drops_docs_without_topical_evidence() -> None:
+    task = "fix kafka consumer retry duplicate"
+    candidates = [
+        # Generic words only ("fix", "error") and a late body mention: not about the task.
+        _candidate("workspaces/default/platform/patterns/citation-rule.md", "pattern",
+                   "# Citation rule\n\nAlways fix the error source.\n" + "x" * 900 + " retry once\n"),
+        _candidate("workspaces/default/platform/contracts/evid-id-format.md", "contract",
+                   "# Evidence id format\n\nIds are stable.\n"),
+        # Named after a task term: selected on topical evidence.
+        _candidate("workspaces/default/platform/patterns/kafka-retry.md", "pattern",
+                   "# Kafka retry\n\nRetry with backoff.\n"),
+        # No task terms, but explicitly routed by an active pack.
+        _candidate("workspaces/default/runbooks/broker-ops.md", "runbook",
+                   "# Broker operations\n\nRestart order.\n",
+                   pack_retrieval_route={"pack": "pack-demo", "direct_entry": True, "entry_index": 0}),
+    ]
+    selected, trace, budget = task_context_engine._rank_budget_trace(candidates, task, [])
+    paths = {doc["path"] for doc in selected}
+    assert paths == {
+        "workspaces/default/runbooks/broker-ops.md",
+        "workspaces/default/platform/patterns/kafka-retry.md",
+    }, paths
+    reasons = {item["path"]: item for item in trace["considered_docs"]}
+    citation = reasons["workspaces/default/platform/patterns/citation-rule.md"]
+    assert citation["selection_reason"] == "below_relevance_floor", citation
+    assert citation["relevance"]["basis"] == [], citation
+    assert citation["relevance"]["matched_terms"] == ["retry@body"], citation
+    kafka = reasons["workspaces/default/platform/patterns/kafka-retry.md"]
+    assert kafka["relevance"]["basis"] == ["task_terms"], kafka
+    routed = reasons["workspaces/default/runbooks/broker-ops.md"]
+    assert routed["relevance"]["basis"] == ["pack_route"], routed
+    assert budget["drops_by_reason"]["below_relevance_floor"] == 2, budget
+    assert budget["relevance_policy"]["min_term_score"] == 3, budget
+    print("  ok relevance_floor_drops_docs_without_topical_evidence")
+
+
+def test_unused_budget_reallocated_only_to_strong_matches() -> None:
+    task = "tune kafka consumer offset commit"
+    patterns = [
+        # Pattern budget is 2: the third and fourth strong matches are dropped in pass 1.
+        _candidate(f"workspaces/default/platform/patterns/kafka-consumer-{i}.md", "pattern",
+                   f"# Kafka consumer {i}\n\nOffset commit guidance {i}.\n")
+        for i in range(3)
+    ]
+    # Named after one term only: eligible, but too narrow to take a spare slot.
+    narrow = _candidate("workspaces/default/platform/patterns/kafka.md", "pattern",
+                        "# Notes\n\nGeneral notes.\n")
+    selected, trace, budget = task_context_engine._rank_budget_trace(
+        patterns + [narrow], task, [], max_docs=7,
+    )
+    paths = {doc["path"] for doc in selected}
+    assert all(doc["path"] in paths for doc in patterns), paths
+    assert narrow["path"] not in paths, paths
+    reallocated = [item for item in trace["selected_docs"] if item.get("budget_reallocated")]
+    assert len(reallocated) == 1, reallocated
+    assert budget["reallocated_docs"] == 1, budget
+    assert budget["used_by_category"]["pattern"] == 3, budget
+    dropped = {item["path"]: item["selection_reason"] for item in trace["dropped_docs"]}
+    assert dropped[narrow["path"]] == "category_budget_exhausted", dropped
+
+    # A full max_docs leaves nothing to reallocate.
+    selected, trace, budget = task_context_engine._rank_budget_trace(
+        patterns + [narrow], task, [], max_docs=2,
+    )
+    assert len(selected) == 2 and budget["reallocated_docs"] == 0, budget
+    print("  ok unused_budget_reallocated_only_to_strong_matches")
+
+
+def test_no_relevant_knowledge_gap_suggests_inactive_packs() -> None:
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _workspace(root)
+        _pack(root)
+        _write(root / "workspaces" / "default" / "platform" / "patterns" / "citation-rule.md",
+               "# Citation rule\n\nCite sources.\n")
+        _write(root / "packs" / "pack-streams" / "pack.yaml",
+               "name: pack-streams\nversion: 1.0.0\nkeywords:\n  kafka: [kafka, consumer]\n")
+        # A malformed inactive pack must not break the build.
+        _write(root / "packs" / "pack-broken" / "pack.yaml",
+               "name: pack-broken\nversion: 1.0.0\nworkstream: not-a-workstream\n"
+               "keywords:\n  kafka: [kafka]\n")
+        result = task_context_engine.build_context_result(
+            "fix kafka consumer retry duplicate", root, "default", ["pack-demo"],
+        )
+        artifact = result.artifact
+        assert artifact["referenced_docs"] == [], artifact["referenced_docs"]
+        gaps = [gap for gap in artifact["gaps"]
+                if gap["missing"].startswith("No workspace knowledge is relevant to this task")]
+        assert len(gaps) == 1, artifact["gaps"]
+        gap = gaps[0]
+        assert gap["category"] == "retrieval" and gap["blocking_hint"] is False, gap
+        assert gap["task_terms"] == ["consumer", "duplicate", "kafka", "retry"], gap
+        assert gap["suggested_packs"] == [
+            {"pack": "pack-streams", "matched_keywords": ["consumer", "kafka"]},
+        ], gap
+        assert "pack-streams (consumer, kafka)" in gap["missing"], gap
+
+        # A task the workspace does cover gets no such gap.
+        relevant = task_context_engine.build_context_result(
+            "update citation rule", root, "default", ["pack-demo"],
+        ).artifact
+        assert any(doc["path"].endswith("citation-rule.md") for doc in relevant["referenced_docs"])
+        assert not any("No workspace knowledge is relevant" in gap["missing"]
+                       for gap in relevant["gaps"]), relevant["gaps"]
+    print("  ok no_relevant_knowledge_gap_suggests_inactive_packs")
+
+
 def test_trace_hook_accepts_agent_tool_and_wrapped_response() -> None:
     """Claude Code v2.1.63 renamed the subagent tool Task -> Agent."""
     def trace_block(run_id: str) -> str:
@@ -2479,6 +2597,9 @@ def run() -> int:
         test_mcp_server_dual_era_protocol,
         test_installer_dry_run_knowledge_root,
         test_migrate_config_roundtrip_and_no_clobber,
+        test_relevance_floor_drops_docs_without_topical_evidence,
+        test_unused_budget_reallocated_only_to_strong_matches,
+        test_no_relevant_knowledge_gap_suggests_inactive_packs,
         test_trace_hook_accepts_agent_tool_and_wrapped_response,
         test_trace_uses_contextd_runs_and_renderer_fallback,
         test_package_release_dry_run_shape,
