@@ -143,7 +143,7 @@ technology mentioned by the pack.
 | [pack-claude-plugin-dev](pack-claude-plugin-dev/) | developer tooling | stable 1.1.1 | Claude Code plugin-root packaging, commands, agents, skills, hooks, and plugin MCP |
 | [pack-event-driven](pack-event-driven/) | engineering | stable 1.1.1 | Kafka/MQTT/event delivery, retry/DLQ, offset and batch semantics |
 | [pack-frontend-react](pack-frontend-react/) | engineering | stable 1.1.1 | Current Rules of React, Hooks/effects, JSX accessibility, pinned Next.js router boundaries |
-| [pack-web-api](pack-web-api/) | engineering | stable 1.1.1 | REST/GraphQL/gRPC boundaries, validation, retry safety, errors and abuse controls |
+| [pack-web-api](pack-web-api/) | engineering | stable 1.2.0 | REST/GraphQL/gRPC boundaries, validation, retry safety, errors and abuse controls |
 | [pack-ba](pack-ba/) | product | beta 0.2.1 | Requirements, acceptance criteria, process maps and stakeholder decisions |
 | [pack-dba](pack-dba/) | operations | beta 0.2.1 | Evidence-based schema changes, query plans, restore proof and DB operations |
 | [pack-devops-iac](pack-devops-iac/) | operations | beta 0.2.1 | Terraform/OpenTofu, Kubernetes, CI/CD promotion, drift and rollback |

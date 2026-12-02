@@ -10,6 +10,7 @@ link, read it before generating code.
 
 | Pattern | When to Use | Path |
 |---------|-------------|------|
+| `auth-middleware` | Every payments endpoint: authenticate the API key, take `merchant_id` only from the key, scope every query, `404` for other merchants' resources. | [platform/patterns/auth-middleware.md](platform/patterns/auth-middleware.md) |
 | `kafka-event-processing` | Consuming `payments.v1` / `refunds.v1`: dedupe by `event_id`, manual offset commit after DB commit, 5 retries then DLQ. | [platform/patterns/kafka-event-processing.md](platform/patterns/kafka-event-processing.md) |
 | `rest-api` | Building or changing payments REST endpoints: naming, merchant scoping, validation order, `202` for async refunds, cursor pagination. | [platform/patterns/rest-api.md](platform/patterns/rest-api.md) |
 | `transactional-outbox` | Emitting any payment or refund event: outbox row in the business transaction, relay to Kafka. | [platform/patterns/transactional-outbox.md](platform/patterns/transactional-outbox.md) |
