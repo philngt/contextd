@@ -22,6 +22,10 @@ INTENT_KEYWORDS = {
     "incident": [
         "incident", "outage", "down", "spike", "latency", "error rate",
         "production", "live", "oncall", "alert", "paged",
+        # Degradation symptoms of queues and workers. Bare "dlq", "dead letter"
+        # and "timeout" are left out: they also name features to build.
+        "lag", "consumer lag", "stuck", "backlog growing", "growing backlog",
+        "queue depth", "degraded",
     ],
     "review": [
         "review", "pr", "pull request", "audit", "check", "verify", "assess",
