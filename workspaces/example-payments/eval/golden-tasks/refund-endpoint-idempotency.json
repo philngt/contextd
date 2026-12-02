@@ -9,6 +9,7 @@
   ],
   "expected_docs": [
     "workspaces/example-payments/platform/contracts/idempotency-key.md",
+    "workspaces/example-payments/platform/contracts/money-amount.md",
     "workspaces/example-payments/platform/contracts/api-error-shape.md",
     "workspaces/example-payments/platform/patterns/rest-api.md"
   ],

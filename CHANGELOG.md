@@ -4,6 +4,42 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased — Retrieval fixes found by the example workspace
+
+### Fixed
+
+- Queue and worker degradation is classified as an incident. "consumer lag on
+  refunds.v1 and DLQ growing" used to be `implement_feature` ("consumer" was
+  the only keyword hit), so runbooks were never candidates. New incident
+  signals: `lag`, `consumer lag`, `stuck`, `backlog growing`,
+  `growing backlog`, `queue depth`, `degraded`. Bare `dlq`, `dead letter` and
+  `timeout` stay out because they also name features to build.
+- `pack-web-api` 1.2.0 recognises natural REST phrasing: `endpoint(s)`,
+  `GET /`, `POST /`, `PUT /`, `PATCH /`, `DELETE /` route to `rest`, and
+  `idempotency`, `idempotency key`, `error response`, `error shape` route to
+  `api`. Before, only phrases such as "rest api" or `@PostMapping` activated
+  the pack, so its retrieval map was unused for most tasks.
+
+### Added
+
+- Linked contracts: contracts linked from selected anchor docs (pack route,
+  OES evidence or a task term in the file name; never index files) are added
+  after ranking, up to two per build, even below the relevance floor or past
+  the contract budget. When `max_docs` is full they displace the lowest-ranked
+  plain doc. Traced as `linked_from`, `displaced_by`,
+  `displaced_by_linked_contract`, and counted in `budget_report`.
+- `example-payments`: `auth-middleware` pattern (routed by `pack-web-api`'s
+  `api` component) and six golden fixtures that pin the three fixes; five of
+  them fail before this change.
+
+### Changed
+
+- `example-payments` fixture `refund-endpoint-idempotency` now expects the
+  three contracts an endpoint must follow (`idempotency-key`, `money-amount`,
+  `api-error-shape`) plus `rest-api`. The refund workflow moved to the new
+  `partial-refund-business-rules` fixture: with seven docs maximum, the
+  endpoint task now spends its slots on the contracts.
+
 ## Unreleased — Realistic example workspace
 
 ### Added

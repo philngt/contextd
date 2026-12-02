@@ -75,12 +75,12 @@ alias for selected referenced content.
 
 `contextd explain` is the easiest way to inspect this because it includes selected and dropped docs with reasons.
 
-## Relevance Floor and Budget Reallocation
+## Relevance Floor, Budget Reallocation and Linked Contracts
 
 Ranking orders candidates; it does not decide whether a candidate is about the
 task. Without a floor, an off-domain task (for example a Kafka task in a
 workspace with no messaging knowledge) would fill its slots with whatever
-scored highest from category priority alone. Selection therefore runs in two
+scored highest from category priority alone. Selection therefore runs in three
 passes:
 
 1. **Relevance floor.** A candidate can be selected only with at least one
@@ -99,6 +99,19 @@ passes:
    `REALLOCATION_MIN_DISTINCT_TERMS` distinct task terms in its name or opening.
    Such docs carry `budget_reallocated: true`, and
    `budget_report.reallocated_docs` counts them.
+3. **Linked contracts.** Contracts are must-follow rules, and guidance usually
+   links the contracts it depends on even when the task text never names them
+   (a REST pattern links the money-amount contract). After passes 1 and 2, up
+   to `LINKED_CONTRACT_LIMIT` contracts linked from selected *anchor* docs are
+   added, even below the relevance floor or past the contract budget. Anchors
+   are selected docs with direct evidence for the task: a pack route, OES
+   evidence, or a task term in the file name. Index files (`knowledge-map.md`,
+   `README.md`, `patterns-index.md`, ...) link to everything and are never
+   anchors. Linked contracts still count against `max_docs`; when it is full,
+   the lowest-ranked selected doc that is not a contract, not routed and not an
+   anchor is dropped with `displaced_by_linked_contract`. Trace fields:
+   `linked_from`, `displaced_by`, basis `linked_from_selected`; budget fields
+   `linked_contracts` and `displaced_docs`.
 
 When candidates exist but none clears the floor, `referenced_docs` is empty and
 `gaps` contains a `retrieval` entry starting with "No workspace knowledge is
