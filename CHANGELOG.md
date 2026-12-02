@@ -4,6 +4,30 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased — Relevance floor and honest gaps
+
+### Fixed
+
+- Off-domain tasks no longer receive unrelated documents. Before, a task the
+  workspace had no knowledge of (e.g. "fix kafka consumer retry duplicate" in
+  the default workspace) selected 4–5 docs on category priority alone and
+  reported no gaps. Referenced docs now need a pack route, OES evidence, a
+  lifecycle replacement, or a non-generic task term in their file name or
+  opening; others are dropped with `below_relevance_floor`.
+
+### Added
+
+- `retrieval` gap "No workspace knowledge is relevant to this task" when every
+  candidate misses the floor, with `task_terms` and `suggested_packs` (inactive
+  packs whose keywords match the task).
+- Budget reallocation: slots left free under `max_docs` go to strongly matching
+  docs that a full category budget dropped (`budget_reallocated`,
+  `budget_report.reallocated_docs`).
+- `selection_trace[*].relevance` (`basis`, `term_score`, `matched_terms`) and a
+  `relevance=` note in `contextd explain --text`.
+- Golden fixtures may set `max_referenced_docs`; three `off-domain-*` fixtures
+  pin the empty-selection behaviour.
+
 ## Unreleased — Runtime compatibility (2026-12)
 
 ### Fixed
