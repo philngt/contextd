@@ -193,7 +193,7 @@ The new suite tests shape, exact profile types, reference integrity, same/differ
 relations, ID collisions, pending-only state, source metadata limitations, deterministic
 reports, no mutation, CLI errors, independent exports and the actual Synapse staging exclusion.
 The staging test needs a full checkout; it is skipped in a deliberately partial checkout.
-CI runs on Python 3.10/3.12 and includes the existing graph projection regression suites.
+CI runs on Python 3.10/3.14 and includes the existing graph projection regression suites.
 
 Live extraction quality, host skill routing, owner baseline/apply integration and final agent
 outcomes require separate evaluations. Use these scenarios before enabling the next slice:

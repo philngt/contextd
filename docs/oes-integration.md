@@ -12,7 +12,7 @@ has no Node.js or OES dependency.
 
 ## Runnable example
 
-Use Python 3.10+ and Node.js 20+. These commands assume you are in a source
+Use Python 3.10+ and Node.js 20+ (CI runs Node.js 24). These commands assume you are in a source
 checkout of contextd and clone OES beside it. OES must support `check-graph
 --with-evidence --json`; the integration tests pin OES commit
 `4ca3f62432099091ecd6a109c053bf83292534c0`.

@@ -498,7 +498,7 @@ Workflow: [release.yml](.github/workflows/release.yml)
 - Trigger:
   - semver tag push `v*.*.*`
   - manual `workflow_dispatch` with a version matching `pyproject.toml`
-- Flow: validate release metadata, run the Python 3.10/3.12 verification
+- Flow: validate release metadata, run the Python 3.10/3.12/3.14 verification
   matrix, package source and binaries, smoke each binary, then publish GitHub
   Release assets.
 

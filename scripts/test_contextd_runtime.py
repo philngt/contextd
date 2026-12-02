@@ -1380,7 +1380,7 @@ def test_thesis_hardening_docs_and_release_mapping() -> None:
     assert "'synapse_engine'" not in spec, "top-level lib module would create duplicate state"
     assert "'scripts/lib'" not in spec, "PyInstaller path exposes duplicate top-level modules"
     assert "needs: [release-metadata, verify, package-source, build-binaries]" in release
-    assert "python-version: ['3.10', '3.12']" in release
+    assert "python-version: ['3.10', '3.12', '3.14']" in release
     actual_version = contextd_version.get_version(start_path=ROOT)
     assert actual_version == project_version, (actual_version, project_version)
     print("  ok thesis_hardening_docs_and_release_mapping")
@@ -1821,7 +1821,7 @@ def test_cli_smoke() -> None:
         "plain": ["contextd-bundle.md"],
         "codex-plugin": [".codex-plugin/plugin.json", "skills/contextd/SKILL.md"],
         "codex-instructions": [".codex/instructions.md"],
-        "cursor": [".cursorrules", ".cursor/context.md"],
+        "cursor": [".cursor/rules/contextd.mdc", ".cursor/context.md"],
     }
     with tempfile.TemporaryDirectory() as td:
         export_root = Path(td)
@@ -1843,6 +1843,34 @@ def test_cli_smoke() -> None:
     print("  ok cli_smoke")
 
 
+def test_cursor_export_uses_project_rules() -> None:
+    """Cursor reads Project Rules from .cursor/rules/*.mdc; .cursorrules is legacy."""
+    with tempfile.TemporaryDirectory() as td:
+        out_dir = Path(td)
+        cmd = [sys.executable, "-m", "scripts.cli", "export", "--runtime", "cursor",
+               "--output", str(out_dir)]
+        proc = subprocess.run(cmd, cwd=str(ROOT), text=True, encoding="utf-8",
+                              capture_output=True)
+        assert proc.returncode == 0, (proc.stdout, proc.stderr)
+        assert not (out_dir / ".cursorrules").exists()
+        rule = (out_dir / ".cursor" / "rules" / "contextd.mdc").read_text(encoding="utf-8")
+        assert rule.startswith("---\n"), rule[:80]
+        frontmatter = rule.split("---\n", 2)[1]
+        assert "alwaysApply: true" in frontmatter, frontmatter
+        assert "description:" in frontmatter, frontmatter
+        assert 'contextd context "<task>"' in rule
+        assert "legacy rules format" not in proc.stderr
+
+        # A pre-existing legacy file is left untouched but reported.
+        (out_dir / ".cursorrules").write_text("my own rule\n", encoding="utf-8")
+        proc = subprocess.run(cmd, cwd=str(ROOT), text=True, encoding="utf-8",
+                              capture_output=True)
+        assert proc.returncode == 0, (proc.stdout, proc.stderr)
+        assert "legacy rules format" in proc.stderr, proc.stderr
+        assert (out_dir / ".cursorrules").read_text(encoding="utf-8") == "my own rule\n"
+    print("  ok cursor_export_uses_project_rules")
+
+
 def _mcp_request(proc: subprocess.Popen, payload: dict) -> dict:
     assert proc.stdin is not None
     assert proc.stdout is not None
@@ -1851,6 +1879,114 @@ def _mcp_request(proc: subprocess.Popen, payload: dict) -> dict:
     line = proc.stdout.readline()
     assert line, "MCP server closed stdout"
     return json.loads(line)
+
+
+def test_mcp_server_dual_era_protocol() -> None:
+    """MCP 2026-07-28 per-request `_meta` alongside the legacy initialize handshake."""
+    modern_meta = {
+        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+        "io.modelcontextprotocol/clientInfo": {"name": "contextd-test", "version": "1"},
+        "io.modelcontextprotocol/clientCapabilities": {},
+    }
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _workspace(root)
+        _pack(root)
+        proc = subprocess.Popen(
+            [sys.executable, "-m", "scripts.cli", "mcp-server",
+             "--knowledge-root", str(root), "--workspace", "default", "--cwd", str(root)],
+            cwd=str(ROOT), text=True, encoding="utf-8",
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        )
+        try:
+            # Stateless: no initialize before the first modern request.
+            discover = _mcp_request(proc, {
+                "jsonrpc": "2.0", "id": "d1", "method": "server/discover",
+                "params": {"_meta": modern_meta},
+            })
+            result = discover["result"]
+            assert result["resultType"] == "complete", discover
+            assert result["supportedVersions"][0] == "2026-07-28", discover
+            assert "2025-11-25" in result["supportedVersions"], discover
+            assert set(result["capabilities"]) == {"tools", "resources", "prompts"}, discover
+            assert result["_meta"]["io.modelcontextprotocol/serverInfo"]["name"] == "contextd", discover
+            assert result["ttlMs"] > 0 and result["cacheScope"] == "private", discover
+
+            tools = _mcp_request(proc, {
+                "jsonrpc": "2.0", "id": 2, "method": "tools/list",
+                "params": {"_meta": modern_meta},
+            })["result"]
+            assert tools["resultType"] == "complete", tools
+            assert "ttlMs" in tools and tools["cacheScope"] == "private", tools
+            names = [tool["name"] for tool in tools["tools"]]
+            assert "contextd.resolve" in names, names
+
+            resources = _mcp_request(proc, {
+                "jsonrpc": "2.0", "id": 3, "method": "resources/list",
+                "params": {"_meta": modern_meta},
+            })["result"]
+            assert resources["ttlMs"] == 0, resources
+            uris = {r["uri"] for r in resources["resources"]}
+            assert "contextd://workspace/default/workspace.md" in uris, uris
+
+            missing = _mcp_request(proc, {
+                "jsonrpc": "2.0", "id": 4, "method": "resources/read",
+                "params": {"uri": "contextd://workspace/default/nope.md", "_meta": modern_meta},
+            })
+            assert missing["error"]["code"] == -32602, missing
+
+            call = _mcp_request(proc, {
+                "jsonrpc": "2.0", "id": 5, "method": "tools/call",
+                "params": {"name": "contextd.resolve", "arguments": {}, "_meta": modern_meta},
+            })["result"]
+            assert call["resultType"] == "complete", call
+            assert call["isError"] is False, call
+            assert "_meta" in call and "ttlMs" not in call, call
+
+            unsupported = _mcp_request(proc, {
+                "jsonrpc": "2.0", "id": 6, "method": "tools/list",
+                "params": {"_meta": {**modern_meta,
+                                     "io.modelcontextprotocol/protocolVersion": "1900-01-01"}},
+            })
+            assert unsupported["error"]["code"] == -32022, unsupported
+            assert unsupported["error"]["data"]["requested"] == "1900-01-01", unsupported
+            assert "2026-07-28" in unsupported["error"]["data"]["supported"], unsupported
+
+            no_caps = {k: v for k, v in modern_meta.items()
+                       if k != "io.modelcontextprotocol/clientCapabilities"}
+            malformed = _mcp_request(proc, {
+                "jsonrpc": "2.0", "id": 7, "method": "tools/list",
+                "params": {"_meta": no_caps},
+            })
+            assert malformed["error"]["code"] == -32602, malformed
+
+            removed = _mcp_request(proc, {
+                "jsonrpc": "2.0", "id": 8, "method": "ping",
+                "params": {"_meta": modern_meta},
+            })
+            assert removed["error"]["code"] == -32601, removed
+
+            # Legacy clients on the same process keep the initialize-era behaviour.
+            init = _mcp_request(proc, {
+                "jsonrpc": "2.0", "id": 9, "method": "initialize",
+                "params": {"protocolVersion": "2026-07-28", "capabilities": {},
+                           "clientInfo": {"name": "legacy", "version": "1"}},
+            })
+            assert init["result"]["protocolVersion"] == "2025-11-25", init
+            legacy_tools = _mcp_request(proc, {"jsonrpc": "2.0", "id": 10, "method": "tools/list"})
+            assert "resultType" not in legacy_tools["result"], legacy_tools
+
+            # `_meta` such as progressToken is protocol metadata, not a method argument.
+            legacy_prompts = _mcp_request(proc, {
+                "jsonrpc": "2.0", "id": 11, "method": "prompts/list",
+                "params": {"_meta": {"progressToken": "p1"}},
+            })
+            assert "result" in legacy_prompts, legacy_prompts
+        finally:
+            if proc.stdin is not None:
+                proc.stdin.close()
+            proc.wait(timeout=10)
+    print("  ok mcp_server_dual_era_protocol")
 
 
 def test_mcp_server_smoke() -> None:
@@ -2123,6 +2259,58 @@ def test_migrate_config_roundtrip_and_no_clobber() -> None:
     print("  ok migrate_config_roundtrip_and_no_clobber")
 
 
+def test_trace_hook_accepts_agent_tool_and_wrapped_response() -> None:
+    """Claude Code v2.1.63 renamed the subagent tool Task -> Agent."""
+    def trace_block(run_id: str) -> str:
+        return "done\n```json\n" + json.dumps({
+            "run_id": run_id,
+            "stage": "01-planner",
+            "workspace_at_run": "default",
+            "intent": {"type": "design", "workspace": "default"},
+        }) + "\n```\n"
+
+    cases = {
+        "run-agent-str": ("Agent", trace_block("run-agent-str")),
+        "run-agent-blocks": ("Agent", [{"type": "text", "text": trace_block("run-agent-blocks")}]),
+        "run-agent-wrapped": ("Agent", {"content": [{"type": "text", "text": trace_block("run-agent-wrapped")}]}),
+        "run-legacy-task": ("Task", trace_block("run-legacy-task")),
+    }
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _workspace(root)
+        _write(root / ".contextd" / "config.json",
+               json.dumps({"workspace": "default", "knowledge_root": "."}))
+        for run_id, (tool_name, response) in cases.items():
+            payload = {
+                "tool_name": tool_name,
+                "cwd": str(root),
+                "tool_input": {"subagent_type": "contextd-planner"},
+                "tool_response": response,
+            }
+            proc = subprocess.run(
+                [sys.executable, str(ROOT / "scripts" / "emit_trace.py")],
+                cwd=str(ROOT), input=json.dumps(payload), text=True, capture_output=True,
+            )
+            assert proc.returncode == 0, (run_id, proc.stdout, proc.stderr)
+            assert (root / ".contextd" / "runs" / run_id / "01-planner.json").is_file(), (run_id, proc.stderr)
+
+        # Unrelated tools stay a no-op.
+        payload = {"tool_name": "Bash", "cwd": str(root),
+                   "tool_input": {"subagent_type": "contextd-planner"},
+                   "tool_response": trace_block("run-bash")}
+        proc = subprocess.run(
+            [sys.executable, str(ROOT / "scripts" / "emit_trace.py")],
+            cwd=str(ROOT), input=json.dumps(payload), text=True, capture_output=True,
+        )
+        assert proc.returncode == 0
+        assert not (root / ".contextd" / "runs" / "run-bash").exists()
+
+    settings = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    matchers = [entry.get("matcher") for entry in settings["hooks"]["PostToolUse"]]
+    assert "Agent|Task" in matchers, matchers
+    print("  ok trace_hook_accepts_agent_tool_and_wrapped_response")
+
+
 def test_trace_uses_contextd_runs_and_renderer_fallback() -> None:
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
@@ -2286,9 +2474,12 @@ def run() -> int:
         test_pack_keyword_special_chars,
         test_cli_ux_help_and_aliases,
         test_cli_smoke,
+        test_cursor_export_uses_project_rules,
         test_mcp_server_smoke,
+        test_mcp_server_dual_era_protocol,
         test_installer_dry_run_knowledge_root,
         test_migrate_config_roundtrip_and_no_clobber,
+        test_trace_hook_accepts_agent_tool_and_wrapped_response,
         test_trace_uses_contextd_runs_and_renderer_fallback,
         test_package_release_dry_run_shape,
     ]

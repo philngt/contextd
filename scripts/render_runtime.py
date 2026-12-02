@@ -296,11 +296,21 @@ interface:
 def render_cursor(manifest: Dict, workspace: str, wiki_root: Path,
                   packs: List[str], include_engine: bool = False) -> Dict[str, str]:
     """Render Cursor IDE artifacts:
-      - .cursorrules
+      - .cursor/rules/contextd.mdc  (Project Rule, always applied)
       - .cursor/context.md
+
+    Cursor treats the single-file ``.cursorrules`` format as legacy and its
+    agent reads Project Rules from ``.cursor/rules/*.mdc``, so the rule is
+    emitted there with MDC frontmatter. ``alwaysApply: true`` keeps the old
+    always-on behaviour.
     """
-    # .cursorrules
+    # .cursor/rules/contextd.mdc
     rules_lines: List[str] = [
+        "---",
+        f'description: "contextd workspace rules for {workspace}: build task context with the contextd CLI and keep workspace isolation"',
+        "alwaysApply: true",
+        "---",
+        "",
         "# contextd — Build System for AI Coding-Agent Context",
         "",
         f"Workspace: {workspace}",
@@ -311,6 +321,12 @@ def render_cursor(manifest: Dict, workspace: str, wiki_root: Path,
         "2. Platform Patterns",
         "3. Project Documentation",
         "4. Domain Knowledge",
+        "",
+        "## Build task context",
+        "",
+        'Run `contextd context "<task>"` to build the canonical task artifact.',
+        'Use `contextd explain "<task>" --text` to inspect selected docs, dropped docs and gaps.',
+        "Report missing knowledge instead of guessing.",
         "",
         "## Commands",
     ]
@@ -353,9 +369,29 @@ def render_cursor(manifest: Dict, workspace: str, wiki_root: Path,
     ctx_lines.append("")
 
     return {
-        ".cursorrules": "\n".join(rules_lines),
+        CURSOR_RULE_PATH: "\n".join(rules_lines) + "\n",
         ".cursor/context.md": "\n".join(ctx_lines),
     }
+
+
+CURSOR_RULE_PATH = ".cursor/rules/contextd.mdc"
+LEGACY_CURSOR_RULES = ".cursorrules"
+
+
+def export_notes(runtime: str, output_dir: Path) -> List[str]:
+    """Advisory notes to print after an export has been written.
+
+    A ``.cursorrules`` written by an earlier contextd export is left in place
+    (it may hold the user's own rules), but the user is told it is legacy.
+    """
+    notes: List[str] = []
+    if runtime == "cursor" and (output_dir / LEGACY_CURSOR_RULES).is_file():
+        notes.append(
+            f"Note: {output_dir / LEGACY_CURSOR_RULES} uses Cursor's legacy rules format. "
+            f"contextd now writes {CURSOR_RULE_PATH}; remove .cursorrules once any "
+            "rules of your own in it have been moved to .cursor/rules/."
+        )
+    return notes
 
 
 def render_codex_instructions(manifest: Dict, workspace: str, wiki_root: Path,
@@ -450,6 +486,9 @@ def main():
         out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_text(content, encoding="utf-8")
         print(f"Wrote: {out_path}")
+
+    for note in export_notes(args.runtime, output_dir):
+        print(note, file=sys.stderr)
 
 
 if __name__ == "__main__":
