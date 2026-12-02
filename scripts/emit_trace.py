@@ -5,11 +5,13 @@ emit_trace.py — Claude Code PostToolUse hook handler.
 Reads hook payload from stdin (JSON), extracts trace JSON from a contextd
 subagent's output, and writes it to {cwd}/.contextd/runs/{run_id}/{stage}.json.
 
-Hook event: PostToolUse (matcher=Task).
+Hook event: PostToolUse (matcher=Agent|Task).
 Subagents handled: contextd-planner, contextd-context-selector, contextd-reviewer.
 
 Behavior:
-- No-op (exit 0) if tool_name != Task or subagent not in allow-list.
+- No-op (exit 0) if tool_name is not a subagent tool or subagent not in allow-list.
+  Claude Code v2.1.63 renamed the subagent tool from `Task` to `Agent`; both
+  names are accepted so older and newer clients keep emitting traces.
 - No-op if no fenced ```json block found in tool_response.
 - No-op if extracted JSON has no `run_id` + `stage` fields (malformed).
 - NEVER fail the pipeline — exit 0 even on parse errors. Errors logged to stderr.
@@ -33,6 +35,10 @@ from lib.atomic_write import (  # noqa: E402
 )
 from lib.stdio import configure_stdio  # noqa: E402
 
+# Claude Code renamed the subagent tool from "Task" to "Agent" in v2.1.63.
+# Accept both so traces keep working across client versions.
+SUBAGENT_TOOL_NAMES = {"Agent", "Task"}
+
 ALLOWED_SUBAGENTS = {
     "contextd-planner",
     "contextd-context-selector",
@@ -49,6 +55,27 @@ VALID_STAGES = {
 
 def warn(msg: str) -> None:
     print(f"[emit_trace] {msg}", file=sys.stderr)
+
+
+def response_text(tool_response) -> str:
+    """Flatten a subagent tool_response into plain text.
+
+    Depending on the client version, tool_response is a string, a list of
+    content blocks, or an object that wraps those blocks under `content`
+    (or exposes the text under `result`/`text`).
+    """
+    if tool_response is None:
+        return ""
+    if isinstance(tool_response, str):
+        return tool_response
+    if isinstance(tool_response, list):
+        return "\n".join(response_text(block) for block in tool_response)
+    if isinstance(tool_response, dict):
+        for key in ("content", "result", "text", "output"):
+            if key in tool_response:
+                return response_text(tool_response[key])
+        return ""
+    return str(tool_response)
 
 
 def extract_last_json_block(text: str) -> dict | None:
@@ -148,7 +175,7 @@ def main() -> int:
         warn(f"hook payload not JSON: {e}")
         return 0
 
-    if payload.get("tool_name") != "Task":
+    if payload.get("tool_name") not in SUBAGENT_TOOL_NAMES:
         return 0
 
     tool_input = payload.get("tool_input") or {}
@@ -156,15 +183,7 @@ def main() -> int:
     if subagent not in ALLOWED_SUBAGENTS:
         return 0
 
-    tool_response = payload.get("tool_response")
-    # tool_response can be a string or a list of content blocks
-    if isinstance(tool_response, list):
-        tool_response = "\n".join(
-            block.get("text", "") if isinstance(block, dict) else str(block)
-            for block in tool_response
-        )
-    elif not isinstance(tool_response, str):
-        tool_response = str(tool_response or "")
+    tool_response = response_text(payload.get("tool_response"))
 
     trace = extract_last_json_block(tool_response)
     if not trace:

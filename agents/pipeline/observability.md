@@ -144,7 +144,7 @@ Delta `score_A − score_B` = wiki contribution. Nếu delta ≤ 1 (trên thang 
 
 ## Hook setup
 
-Trace emit cho 3 subagent (`contextd-planner`, `contextd-context-selector`, `contextd-reviewer`) chạy qua **PostToolUse hook** trên tool `Task`. Hook script: [scripts/emit_trace.py](../../scripts/emit_trace.py) (Python 3.9+).
+Trace emit cho 3 subagent (`contextd-planner`, `contextd-context-selector`, `contextd-reviewer`) chạy qua **PostToolUse hook** trên tool subagent (`Agent`; tên cũ `Task` trước Claude Code v2.1.63). Hook script: [scripts/emit_trace.py](../../scripts/emit_trace.py) (Python 3.9+).
 
 ### Trong contextd repo (self-test)
 
@@ -155,7 +155,7 @@ Trace emit cho 3 subagent (`contextd-planner`, `contextd-context-selector`, `con
   "hooks": {
     "PostToolUse": [
       {
-        "matcher": "Task",
+        "matcher": "Agent|Task",
         "hooks": [
           { "type": "command", "command": "python scripts/emit_trace.py", "timeout": 5 }
         ]
@@ -165,7 +165,7 @@ Trace emit cho 3 subagent (`contextd-planner`, `contextd-context-selector`, `con
 }
 ```
 
-Khi user chạy `/use-contextd` từ trong contextd repo, mỗi lần Task tool kết thúc → hook chạy, parse subagent output, ghi trace.
+Khi user chạy `/use-contextd` từ trong contextd repo, mỗi lần tool subagent (`Agent`, hoặc `Task` ở bản Claude Code cũ) kết thúc → hook chạy, parse subagent output, ghi trace.
 
 ### Trong codebase khác (production usage)
 
@@ -176,21 +176,21 @@ Codebase A có `.contextd/config.json` trỏ tới contextd knowledge root ở `
    { "type": "command", "command": "python D:\\tool\\contextd\\scripts\\emit_trace.py", "timeout": 5 }
    ```
 2. Verify `python` trong PATH (`python --version` ≥ 3.9).
-3. Chạy 1 task qua `/use-contextd`. Sau khi Task tool đầu tiên xong → kiểm `{codebase A}/.contextd/runs/{run_id}/01-planner.json`.
+3. Chạy 1 task qua `/use-contextd`. Sau khi subagent đầu tiên xong → kiểm `{codebase A}/.contextd/runs/{run_id}/01-planner.json`.
 
 ### Hook payload (tham khảo)
 
 Hook nhận JSON qua stdin với format Claude Code chuẩn:
 ```json
 {
-  "tool_name": "Task",
+  "tool_name": "Agent",
   "tool_input": { "subagent_type": "contextd-planner", "prompt": "..." },
   "tool_response": "...subagent output text...",
   "cwd": "/path/to/codebase"
 }
 ```
 
-Script extract fenced ```json block cuối từ `tool_response`, validate có `run_id` + `stage`, ghi vào `{cwd}/.contextd/runs/{run_id}/{stage}.json`. Không match → exit 0 (no-op).
+`tool_name` là `Agent` từ Claude Code v2.1.63 (trước đó là `Task`); script chấp nhận cả hai. `tool_response` có thể là chuỗi, danh sách content block, hoặc object bọc chúng trong `content`. Script extract fenced ```json block cuối từ `tool_response`, validate có `run_id` + `stage`, ghi vào `{cwd}/.contextd/runs/{run_id}/{stage}.json`. Không match → exit 0 (no-op).
 
 ### Disable trace
 
