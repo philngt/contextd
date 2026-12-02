@@ -1,0 +1,23 @@
+{
+  "id": "refund-read-endpoint",
+  "task": "create GET /refunds/{id} endpoint",
+  "workspace": "example-payments",
+  "as_of": "2026-12-01",
+  "packs": [
+    "pack-event-driven",
+    "pack-web-api"
+  ],
+  "expected_docs": [
+    "workspaces/example-payments/platform/patterns/rest-api.md",
+    "workspaces/example-payments/platform/contracts/api-error-shape.md"
+  ],
+  "expected_categories": [
+    "pattern",
+    "contract"
+  ],
+  "forbidden_docs": [
+    "workspaces/default/platform/patterns/citation-rule.md"
+  ],
+  "expected_gaps": [],
+  "policy_expectation": "ok"
+}

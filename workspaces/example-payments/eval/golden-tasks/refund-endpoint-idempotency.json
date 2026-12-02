@@ -9,13 +9,13 @@
   ],
   "expected_docs": [
     "workspaces/example-payments/platform/contracts/idempotency-key.md",
-    "workspaces/example-payments/platform/patterns/rest-api.md",
-    "workspaces/example-payments/domains/refunds/workflow.md"
+    "workspaces/example-payments/platform/contracts/money-amount.md",
+    "workspaces/example-payments/platform/contracts/api-error-shape.md",
+    "workspaces/example-payments/platform/patterns/rest-api.md"
   ],
   "expected_categories": [
     "contract",
-    "pattern",
-    "domain"
+    "pattern"
   ],
   "forbidden_docs": [
     "workspaces/default/platform/patterns/citation-rule.md"

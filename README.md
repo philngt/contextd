@@ -359,8 +359,10 @@ contextd explain "fix duplicate refund when kafka consumer redelivers refund.req
 contextd explain "build a React dashboard for merchants" --workspace example-payments --text
 ```
 
-Expected signal: the refund endpoint task selects the `idempotency-key` contract
-and the `rest-api` pattern; the duplicate-refund task selects the
+Expected signal: the refund endpoint task selects the `idempotency-key`,
+`api-error-shape` and `money-amount` contracts (the last one through a link from
+the `rest-api` pattern, since the task never says "money") and the `rest-api`
+pattern; the duplicate-refund task selects the
 `kafka-event-processing` pattern and the `duplicate-charge` runbook; the React
 task selects nothing and reports a gap that suggests `pack-frontend-react`.
 Its golden fixtures run with `contextd eval --golden --workspace example-payments --text`.

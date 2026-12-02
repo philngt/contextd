@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import posixpath
 import re
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
@@ -31,6 +32,8 @@ from .context_defaults import (
     GENERIC_TASK_TERMS,
     RELEVANCE_MIN_TERM_SCORE,
     REALLOCATION_MIN_DISTINCT_TERMS,
+    LINKED_CONTRACT_LIMIT,
+    LINK_INDEX_FILE_NAMES,
 )
 from . import context_policy, synapse_engine, decision_context, oes_context
 from . import context_output
@@ -879,6 +882,49 @@ def _relevance(doc: Dict, words: List[str]) -> Dict:
     }
 
 
+_MARKDOWN_LINK = re.compile(r"(?<!!)\[[^\]\n]+\]\(\s*([^)\s]+)(?:\s+\"[^\"]*\")?\s*\)")
+
+
+def _doc_links(doc: Dict) -> List[str]:
+    """Workspace-relative markdown links of a doc, as wiki-root-relative paths.
+
+    Only relative links to `.md`/`.json` files inside the doc's own workspace
+    are returned, de-duplicated in order of appearance."""
+    source = doc["path"]
+    parts = source.split("/")
+    if len(parts) < 3 or parts[0] != "workspaces":
+        return []
+    workspace_prefix = "/".join(parts[:2]) + "/"
+    links: List[str] = []
+    for raw in _MARKDOWN_LINK.findall(doc.get("content_full", "")):
+        target = raw.split("#", 1)[0].split("?", 1)[0]
+        if not target or "://" in target or target.startswith(("/", "mailto:")):
+            continue
+        resolved = posixpath.normpath(posixpath.join(posixpath.dirname(source), target))
+        if not resolved.startswith(workspace_prefix):
+            continue
+        if not resolved.endswith((".md", ".json")) or resolved in links:
+            continue
+        links.append(resolved)
+    return links
+
+
+def _is_link_anchor(doc: Dict, relevance: Dict) -> bool:
+    """A selected doc whose links may pull in contracts (see LINKED_CONTRACT_LIMIT)."""
+    if Path(doc["path"]).name in LINK_INDEX_FILE_NAMES:
+        return False
+    if {"pack_route", "oes_evidence"} & set(relevance["basis"]):
+        return True
+    return any(hit.endswith("@name") for hit in relevance["matched_terms"])
+
+
+def _is_displaceable(doc: Dict, relevance: Dict) -> bool:
+    """Selected docs a linked contract may replace when max_docs is full."""
+    if doc["category"] == "contract":
+        return False
+    return not ({"pack_route", "oes_evidence", "lifecycle_replacement"} & set(relevance["basis"]))
+
+
 def _score(doc: Dict, words: List[str]) -> int:
     text = doc["content_full"].lower()
     name = Path(doc["path"]).stem.lower()
@@ -1009,15 +1055,73 @@ def _rank_budget_trace(candidates: List[Dict], task: str, components: List[str],
         category = doc["category"]
         used_by_category[category] = used_by_category.get(category, 0) + 1
 
+    # Pass 3: contracts linked from selected anchor docs. See
+    # LINKED_CONTRACT_LIMIT in context_defaults for the rule.
+    selected_index_by_path = {
+        ranked[index][0]["path"]: index
+        for index in range(len(ranked)) if reasons[index] == "selected"
+    }
+    anchors = [
+        index for index in sorted(selected_index_by_path.values())
+        if _is_link_anchor(ranked[index][0], ranked[index][2])
+    ]
+    anchor_paths = {ranked[index][0]["path"] for index in anchors}
+    linkers: Dict[str, List[str]] = {}
+    for index in anchors:
+        for target in _doc_links(ranked[index][0]):
+            linkers.setdefault(target, []).append(ranked[index][0]["path"])
+    first_index: Dict[str, int] = {}
+    for index, ranked_item in enumerate(ranked):
+        first_index.setdefault(ranked_item[0]["path"], index)
+    linked_candidates = sorted(
+        (
+            first_index[path] for path in linkers
+            if path in first_index
+            and path not in selected_paths
+            and ranked[first_index[path]][0]["category"] == "contract"
+        ),
+        key=lambda index: (-len(linkers[ranked[index][0]["path"]]), index),
+    )
+    linked_added: Dict[int, List[str]] = {}
+    displaced: Dict[int, str] = {}
+    for index in linked_candidates[:LINKED_CONTRACT_LIMIT]:
+        doc = ranked[index][0]
+        if len(selected_paths) >= max_docs:
+            victims = [
+                other for other in sorted(selected_index_by_path.values(), reverse=True)
+                if ranked[other][0]["path"] not in anchor_paths
+                and _is_displaceable(ranked[other][0], ranked[other][2])
+            ]
+            if not victims:
+                break
+            victim = victims[0]
+            victim_doc = ranked[victim][0]
+            reasons[victim] = "displaced_by_linked_contract"
+            displaced[victim] = doc["path"]
+            selected_paths.discard(victim_doc["path"])
+            del selected_index_by_path[victim_doc["path"]]
+            used_by_category[victim_doc["category"]] -= 1
+        reasons[index] = "selected"
+        linked_added[index] = linkers[doc["path"]]
+        selected_paths.add(doc["path"])
+        selected_index_by_path[doc["path"]] = index
+        used_by_category["contract"] = used_by_category.get("contract", 0) + 1
+
     selected: List[Dict] = []
     selected_trace: List[Dict] = []
     dropped_trace: List[Dict] = []
     considered_trace: List[Dict] = []
     for index, (doc, score, relevance) in enumerate(ranked):
         reason = reasons[index]
+        if index in linked_added and "linked_from_selected" not in relevance["basis"]:
+            relevance = {**relevance, "basis": relevance["basis"] + ["linked_from_selected"]}
         trace_item = _trace_doc(doc, score, reason, relevance)
         if index in reallocated:
             trace_item["budget_reallocated"] = True
+        if index in linked_added:
+            trace_item["linked_from"] = linked_added[index]
+        if index in displaced:
+            trace_item["displaced_by"] = displaced[index]
         considered_trace.append(trace_item)
         if reason == "selected":
             selected.append(doc)
@@ -1053,9 +1157,12 @@ def _rank_budget_trace(candidates: List[Dict], task: str, components: List[str],
         "used_by_category": dict(sorted(used_by_category.items())),
         "drops_by_reason": dict(sorted(drops_by_reason.items())),
         "reallocated_docs": len(reallocated),
+        "linked_contracts": len(linked_added),
+        "displaced_docs": len(displaced),
         "relevance_policy": {
             "min_term_score": RELEVANCE_MIN_TERM_SCORE,
             "reallocation_min_distinct_terms": REALLOCATION_MIN_DISTINCT_TERMS,
+            "linked_contract_limit": LINKED_CONTRACT_LIMIT,
         },
     }
     trace = {

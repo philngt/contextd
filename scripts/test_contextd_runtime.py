@@ -2394,6 +2394,68 @@ def test_unused_budget_reallocated_only_to_strong_matches() -> None:
     print("  ok unused_budget_reallocated_only_to_strong_matches")
 
 
+def test_linked_contracts_follow_links_from_anchor_docs() -> None:
+    task = "add partial refund endpoint"
+    ws = "workspaces/default"
+    route = {"pack": "pack-demo", "direct_entry": True, "entry_index": 0}
+    candidates = [
+        # Anchor: routed by a pack; links the money contract the task never names.
+        _candidate(f"{ws}/platform/patterns/rest-api.md", "pattern",
+                   "# REST API\n\nEndpoint rules. Money follows "
+                   "[money-amount](../contracts/money-amount.md).\n",
+                   pack_retrieval_route=route),
+        # Index file links everything but is never an anchor.
+        _candidate(f"{ws}/projects/refunds/knowledge-map.md", "project",
+                   "# Knowledge Map: refunds\n\nPartial refund endpoint docs: "
+                   "[events](../../platform/contracts/payment-events.md).\n"),
+        _candidate(f"{ws}/platform/contracts/money-amount.md", "contract",
+                   "# Money amount\n\nIntegers in minor units.\n"),
+        _candidate(f"{ws}/platform/contracts/payment-events.md", "contract",
+                   "# Payment events\n\nTopics and envelope.\n"),
+        _candidate(f"{ws}/platform/patterns/partial-refund-notes.md", "pattern",
+                   "# Partial refund notes\n\nEndpoint and refund notes.\n"),
+    ]
+    selected, trace, budget = task_context_engine._rank_budget_trace(candidates, task, [])
+    paths = {doc["path"] for doc in selected}
+    assert f"{ws}/platform/contracts/money-amount.md" in paths, paths
+    assert f"{ws}/platform/contracts/payment-events.md" not in paths, paths
+    money = next(item for item in trace["selected_docs"] if item["path"].endswith("money-amount.md"))
+    assert money["linked_from"] == [f"{ws}/platform/patterns/rest-api.md"], money
+    assert "linked_from_selected" in money["relevance"]["basis"], money
+    assert budget["linked_contracts"] == 1 and budget["displaced_docs"] == 0, budget
+
+    # With max_docs full, the lowest-ranked plain doc makes room; the anchor stays.
+    selected, trace, budget = task_context_engine._rank_budget_trace(
+        candidates, task, [], max_docs=3,
+    )
+    paths = {doc["path"] for doc in selected}
+    assert f"{ws}/platform/patterns/rest-api.md" in paths, paths
+    assert f"{ws}/platform/contracts/money-amount.md" in paths, paths
+    displaced = [item for item in trace["dropped_docs"]
+                 if item["selection_reason"] == "displaced_by_linked_contract"]
+    assert len(displaced) == 1, trace["dropped_docs"]
+    assert displaced[0]["displaced_by"] == f"{ws}/platform/contracts/money-amount.md", displaced
+    assert budget["displaced_docs"] == 1, budget
+    print("  ok linked_contracts_follow_links_from_anchor_docs")
+
+
+def test_queue_degradation_is_incident_and_rest_phrasing_routes_web_api() -> None:
+    detect = task_context_engine.detect_intent
+    assert detect("consumer lag on refunds.v1 and DLQ growing") == "incident"
+    assert detect("refunds stuck in PENDING, refund worker backlog growing") == "incident"
+    # Building DLQ handling or a timeout is still feature work.
+    assert detect("add DLQ handling to the refund consumer") == "implement_feature"
+    assert detect("add feature flag for refunds") == "implement_feature"
+
+    components = task_context_engine.detect_components
+    assert components("create GET /refunds/{id} endpoint", ROOT, ["pack-web-api"]) == ["rest"]
+    assert components("add idempotency to the payouts endpoint", ROOT,
+                      ["pack-web-api"]) == ["api", "rest"]
+    assert components("add partial refund endpoint POST /payments/{id}/refunds", ROOT,
+                      ["pack-web-api"]) == ["rest"]
+    print("  ok queue_degradation_is_incident_and_rest_phrasing_routes_web_api")
+
+
 def test_no_relevant_knowledge_gap_suggests_inactive_packs() -> None:
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
@@ -2659,6 +2721,8 @@ def run() -> int:
         test_relevance_floor_drops_docs_without_topical_evidence,
         test_unused_budget_reallocated_only_to_strong_matches,
         test_no_relevant_knowledge_gap_suggests_inactive_packs,
+        test_linked_contracts_follow_links_from_anchor_docs,
+        test_queue_degradation_is_incident_and_rest_phrasing_routes_web_api,
         test_trace_hook_accepts_agent_tool_and_wrapped_response,
         test_trace_uses_contextd_runs_and_renderer_fallback,
         test_package_release_dry_run_shape,

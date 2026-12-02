@@ -22,6 +22,10 @@ INTENT_KEYWORDS = {
     "incident": [
         "incident", "outage", "down", "spike", "latency", "error rate",
         "production", "live", "oncall", "alert", "paged",
+        # Degradation symptoms of queues and workers. Bare "dlq", "dead letter"
+        # and "timeout" are left out: they also name features to build.
+        "lag", "consumer lag", "stuck", "backlog growing", "growing backlog",
+        "queue depth", "degraded",
     ],
     "review": [
         "review", "pr", "pull request", "audit", "check", "verify", "assess",
@@ -330,4 +334,22 @@ GENERIC_TASK_TERMS = frozenset({
     "của", "cua", "được", "duoc", "với", "voi", "này", "nay", "các", "cac",
     "những", "nhung", "một", "mot", "đang", "dang", "tôi", "toi", "bạn",
     "ban", "thì", "thi", "để", "rồi", "roi", "gì",
+})
+
+# Linked contracts.
+#
+# Contracts are must-follow rules, and guidance often names the contracts it
+# depends on by linking to them (e.g. a REST pattern links the money-amount
+# contract) even when the task text never mentions them. After ranking, a
+# contract linked from a selected *anchor* doc is added even if it missed the
+# relevance floor or the contract category budget. Anchors are selected docs
+# with direct evidence for this task (pack route, OES evidence, or a task term
+# in the file name); index files that link to everything are never anchors.
+# Linked contracts still count against max_docs: when it is full, the
+# lowest-ranked selected doc that is not a contract, not routed and not an
+# anchor makes room.
+LINKED_CONTRACT_LIMIT = 2
+LINK_INDEX_FILE_NAMES = frozenset({
+    "README.md", "INDEX.md", "_index.md", "index.md", "patterns-index.md",
+    "knowledge-map.md", "workspace.md",
 })
