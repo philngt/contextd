@@ -1,0 +1,21 @@
+{
+  "id": "off-domain-merchant-dashboard",
+  "task": "build a React dashboard for merchants",
+  "workspace": "example-payments",
+  "as_of": "2026-12-01",
+  "packs": [
+    "pack-event-driven",
+    "pack-web-api"
+  ],
+  "expected_docs": [],
+  "expected_categories": [],
+  "forbidden_docs": [
+    "workspaces/default/platform/patterns/citation-rule.md"
+  ],
+  "expected_gaps": [
+    "No workspace knowledge is relevant to this task",
+    "pack-frontend-react"
+  ],
+  "policy_expectation": "ok",
+  "max_referenced_docs": 0
+}

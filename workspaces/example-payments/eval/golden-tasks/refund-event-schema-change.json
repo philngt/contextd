@@ -1,0 +1,23 @@
+{
+  "id": "refund-event-schema-change",
+  "task": "add field to refund.succeeded event",
+  "workspace": "example-payments",
+  "as_of": "2026-12-01",
+  "packs": [
+    "pack-event-driven",
+    "pack-web-api"
+  ],
+  "expected_docs": [
+    "workspaces/example-payments/platform/contracts/payment-events.md",
+    "workspaces/example-payments/platform/patterns/kafka-event-processing.md"
+  ],
+  "expected_categories": [
+    "contract",
+    "pattern"
+  ],
+  "forbidden_docs": [
+    "workspaces/default/platform/patterns/citation-rule.md"
+  ],
+  "expected_gaps": [],
+  "policy_expectation": "ok"
+}

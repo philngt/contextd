@@ -21,6 +21,7 @@ workspaces/*/.observations/prompts.jsonl
 workspaces/*/.observations/*.lock
 workspaces/*
 !workspaces/default
+!workspaces/example-payments
 
 # Release artifacts — built by scripts/package-release.sh
 # Distribute via GitHub Releases / S3 / file server, không commit binary
