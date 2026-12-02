@@ -9,7 +9,7 @@
 #
 # EXCLUDE:
 #   - .git/, .github/, .gitattributes
-#   - workspaces/* TRỪ workspaces/default/ và workspaces/README.md
+#   - workspaces/* TRỪ workspaces/default/, workspaces/example-payments/ và workspaces/README.md
 #   - .contextd/{context,runs,cache}/ and legacy .claude/{runs,context}/
 #   - .claude/settings.local.json
 #   - evidence/ trong mọi workspace
@@ -20,7 +20,7 @@
 #
 # INCLUDE:
 #   - agents/, packs/, templates/, scripts/, .claude/commands/, .claude/agents/, .claude/settings.json
-#   - workspaces/default/, workspaces/README.md
+#   - workspaces/default/, workspaces/example-payments/, workspaces/README.md
 #   - README.md, QUICKSTART.md, CLAUDE.md, install.html, onboarding.html, .gitignore
 #
 # Usage:
@@ -135,6 +135,7 @@ if command -v rsync > /dev/null 2>&1; then
     rsync -a "${EXCLUDES[@]}" \
         --include="workspaces/" \
         --include="workspaces/default/***" \
+        --include="workspaces/example-payments/***" \
         --include="workspaces/README.md" \
         --exclude="workspaces/*/" \
         "$REPO_ROOT/" "$STAGE_ROOT/"
@@ -155,11 +156,11 @@ else
     find "$STAGE_ROOT" -type d -name ".idea" -prune -exec rm -rf {} + 2>/dev/null || true
     find "$STAGE_ROOT" -type d -name ".vscode" -prune -exec rm -rf {} + 2>/dev/null || true
     find "$STAGE_ROOT" -type f \( -name "*.pyc" -o -name ".DS_Store" -o -name "Thumbs.db" -o -name "*.swp" \) -delete 2>/dev/null || true
-    # Workspaces: keep only default/ + README.md
+    # Workspaces: keep only the shipped default/ + example-payments/ + README.md
     if [[ -d "$STAGE_ROOT/workspaces" ]]; then
         for d in "$STAGE_ROOT/workspaces"/*/; do
             name=$(basename "$d")
-            if [[ "$name" != "default" ]]; then
+            if [[ "$name" != "default" && "$name" != "example-payments" ]]; then
                 rm -rf "$d"
             fi
         done

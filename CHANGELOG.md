@@ -4,6 +4,27 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased — Realistic example workspace
+
+### Added
+
+- `workspaces/example-payments`: a fictional payments platform ("Acme Pay")
+  with contracts (`idempotency-key`, `money-amount`, `api-error-shape`,
+  `payment-events`), patterns (`kafka-event-processing`, `transactional-outbox`,
+  `rest-api`), three ADRs, a refund workflow, a project map with a service doc,
+  a requirement and two runbooks. It enables `pack-event-driven` and
+  `pack-web-api`, whose retrieval maps route to its pattern and contract files.
+- Seven golden fixtures for it, including one off-domain task.
+- CI step "Run golden evals for shipped workspaces" and test
+  `test_shipped_workspaces_pass_their_golden_eval`. Before this, no CI job ran
+  the repo's own golden fixtures; only synthetic fixtures in unit tests.
+
+### Changed
+
+- Release packages ship `workspaces/example-payments/` next to `default/`.
+- `.gitignore` keeps `workspaces/example-payments` tracked; other workspaces
+  stay ignored.
+
 ## Unreleased — Relevance floor and honest gaps
 
 ### Fixed

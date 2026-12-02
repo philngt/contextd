@@ -344,6 +344,27 @@ contextd explain "prepare agent context for product requirements" --text
 
 Expected signal: a clean check report, a `contextd_task_context.v1` artifact, focused selected docs, explicit gaps or `(none)`, a budget estimate, and source hashes in JSON output. Maintainers can run `contextd eval --golden --workspace default --text` when validating retrieval quality.
 
+### Try a realistic workspace: `example-payments`
+
+The `default` workspace documents contextd itself. For something closer to a
+product team's repo, the same clone ships `workspaces/example-payments`: a
+fictional payments platform with REST and Kafka contracts (idempotency keys,
+integer money amounts, error envelope, event schema), patterns (transactional
+outbox, idempotent consumers), ADRs, a refund workflow, and runbooks. It enables
+`pack-event-driven` and `pack-web-api`.
+
+```bash
+contextd explain "add partial refund endpoint POST /payments/{id}/refunds" --workspace example-payments --text
+contextd explain "fix duplicate refund when kafka consumer redelivers refund.requested" --workspace example-payments --text
+contextd explain "build a React dashboard for merchants" --workspace example-payments --text
+```
+
+Expected signal: the refund endpoint task selects the `idempotency-key` contract
+and the `rest-api` pattern; the duplicate-refund task selects the
+`kafka-event-processing` pattern and the `duplicate-charge` runbook; the React
+task selects nothing and reports a gap that suggests `pack-frontend-react`.
+Its golden fixtures run with `contextd eval --golden --workspace example-payments --text`.
+
 ### Secure install (verify SHA256 before run)
 
 ```bash
