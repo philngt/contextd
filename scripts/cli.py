@@ -374,6 +374,9 @@ def _export_cmd(args) -> int:
         out_path.write_text(content, encoding="utf-8")
         print(f"Wrote: {out_path}")
 
+    for note in render_runtime.export_notes(args.runtime, output_dir):
+        print(note, file=sys.stderr)
+
     if args.install:
         print(f"Installed contextd skill to: {output_dir}")
     return 0
