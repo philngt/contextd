@@ -31,14 +31,43 @@ from lib import (  # noqa: E402
 from lib.stdio import configure_stdio  # noqa: E402
 
 
-LATEST_PROTOCOL_VERSION = "2025-11-25"
-SUPPORTED_PROTOCOL_VERSIONS = {LATEST_PROTOCOL_VERSION, "2025-06-18"}
+# The server is dual-era (see MCP 2026-07-28 "Versioning and Compatibility"):
+# - Legacy clients open with an `initialize` handshake (2025-11-25 and earlier).
+# - Modern clients (2026-07-28+) send the protocol version and capabilities in
+#   every request's `_meta`; there is no handshake and no session state.
+MODERN_PROTOCOL_VERSIONS = ("2026-07-28",)
+LEGACY_PROTOCOL_VERSIONS = ("2025-11-25", "2025-06-18")
+LATEST_PROTOCOL_VERSION = LEGACY_PROTOCOL_VERSIONS[0]  # Latest initialize-era version.
+SUPPORTED_PROTOCOL_VERSIONS = set(LEGACY_PROTOCOL_VERSIONS)  # Compatibility alias.
+ALL_PROTOCOL_VERSIONS = list(MODERN_PROTOCOL_VERSIONS + LEGACY_PROTOCOL_VERSIONS)
+
+META_PROTOCOL_VERSION = "io.modelcontextprotocol/protocolVersion"
+META_CLIENT_CAPABILITIES = "io.modelcontextprotocol/clientCapabilities"
+META_SERVER_INFO = "io.modelcontextprotocol/serverInfo"
+
+# Methods that exist only in the legacy (initialize-era) protocol.
+LEGACY_ONLY_METHODS = {"initialize", "notifications/initialized", "ping"}
+# Results that carry the 2026-07-28 CacheableResult fields.
+CACHEABLE_METHODS = {
+    "server/discover", "tools/list", "prompts/list",
+    "resources/list", "resources/read",
+}
+# Tool and prompt definitions are fixed for the life of the process; resources
+# mirror workspace files that can change at any time, so they are not cached.
+STATIC_TTL_MS = 3_600_000
+WORKSPACE_TTL_MS = 0
 
 PARSE_ERROR = -32700
 INVALID_REQUEST = -32600
 METHOD_NOT_FOUND = -32601
 INVALID_PARAMS = -32602
 INTERNAL_ERROR = -32603
+UNSUPPORTED_PROTOCOL_VERSION = -32022
+
+SERVER_INSTRUCTIONS = (
+    "contextd exposes deterministic, file-backed workspace context. "
+    "Search results are advisory; context artifacts and contracts are canonical."
+)
 
 
 class ToolExecutionError(Exception):
@@ -597,6 +626,45 @@ def call_tool(name: str, arguments: Dict[str, Any], options: ServerOptions) -> D
     raise ValueError(f"Unknown tool: {name}")
 
 
+def _server_info() -> Dict[str, Any]:
+    return {"name": "contextd", "title": "contextd", "version": _version()}
+
+
+def _legacy_capabilities() -> Dict[str, Any]:
+    return {
+        "tools": {
+            "listChanged": False,
+        },
+        "resources": {
+            "subscribe": False,
+            "listChanged": False,
+        },
+        "prompts": {
+            "listChanged": False,
+        },
+    }
+
+
+def _modern_capabilities() -> Dict[str, Any]:
+    # 2026-07-28 replaced resources/subscribe with subscriptions/listen, which
+    # this server does not offer, so only feature presence is advertised.
+    return {"tools": {}, "resources": {}, "prompts": {}}
+
+
+def _split_meta(params: Dict[str, Any]) -> Tuple[Optional[Any], Dict[str, Any]]:
+    """Separate the protocol-level `_meta` from method parameters."""
+    if "_meta" not in params:
+        return None, params
+    rest = {key: value for key, value in params.items() if key != "_meta"}
+    return params["_meta"], rest
+
+
+def _is_modern_request(method: str, meta: Any) -> bool:
+    if method == "server/discover":
+        return True
+    return isinstance(meta, dict) and META_PROTOCOL_VERSION in meta
+
+
 def handle_request(message: Dict[str, Any], options: ServerOptions) -> Optional[Dict[str, Any]]:
     if message.get("jsonrpc") != "2.0" or "method" not in message:
         return _error_response(message.get("id"), INVALID_REQUEST, "Invalid JSON-RPC request")
@@ -608,6 +676,58 @@ def handle_request(message: Dict[str, Any], options: ServerOptions) -> Optional[
     if params is not None and not isinstance(params, dict):
         return _error_response(request_id, INVALID_PARAMS, "params must be an object")
 
+    meta, params = _split_meta(params)
+    if is_notification or not _is_modern_request(method, meta):
+        return _dispatch(method, request_id, is_notification, params, options)
+    return _handle_modern(method, request_id, meta, params, options)
+
+
+def _handle_modern(method: str, request_id: Any, meta: Any, params: Dict[str, Any],
+                   options: ServerOptions) -> Dict[str, Any]:
+    """Serve one stateless 2026-07-28 request."""
+    if not isinstance(meta, dict):
+        return _error_response(request_id, INVALID_PARAMS,
+                               f"params._meta must include {META_PROTOCOL_VERSION}")
+    requested = meta.get(META_PROTOCOL_VERSION)
+    if not isinstance(requested, str) or not requested:
+        return _error_response(request_id, INVALID_PARAMS,
+                               f"params._meta must include {META_PROTOCOL_VERSION}")
+    if requested not in MODERN_PROTOCOL_VERSIONS:
+        return _error_response(request_id, UNSUPPORTED_PROTOCOL_VERSION,
+                               "Unsupported protocol version",
+                               {"supported": ALL_PROTOCOL_VERSIONS, "requested": requested})
+    if not isinstance(meta.get(META_CLIENT_CAPABILITIES), dict):
+        return _error_response(request_id, INVALID_PARAMS,
+                               f"params._meta must include {META_CLIENT_CAPABILITIES}")
+    if method in LEGACY_ONLY_METHODS:
+        return _error_response(request_id, METHOD_NOT_FOUND,
+                               f"Method not found: {method} (not part of protocol {requested})")
+
+    if method == "server/discover":
+        response = _success_response(request_id, {
+            "supportedVersions": ALL_PROTOCOL_VERSIONS,
+            "capabilities": _modern_capabilities(),
+            "instructions": SERVER_INSTRUCTIONS,
+        })
+    else:
+        response = _dispatch(method, request_id, False, params, options)
+    assert response is not None
+    result = response.get("result")
+    if isinstance(result, dict):
+        result["resultType"] = "complete"
+        result_meta = result.setdefault("_meta", {})
+        if isinstance(result_meta, dict):
+            result_meta[META_SERVER_INFO] = _server_info()
+        if method in CACHEABLE_METHODS:
+            static = method in {"server/discover", "tools/list", "prompts/list"}
+            result["ttlMs"] = STATIC_TTL_MS if static else WORKSPACE_TTL_MS
+            result["cacheScope"] = "private"
+    return response
+
+
+def _dispatch(method: str, request_id: Any, is_notification: bool,
+              params: Dict[str, Any], options: ServerOptions) -> Optional[Dict[str, Any]]:
+    """Run one MCP method. `params` no longer contains `_meta`."""
     if method == "initialize":
         if is_notification:
             return None
@@ -618,27 +738,9 @@ def handle_request(message: Dict[str, Any], options: ServerOptions) -> Optional[
         )
         return _success_response(request_id, {
             "protocolVersion": protocol_version,
-            "capabilities": {
-                "tools": {
-                    "listChanged": False,
-                },
-                "resources": {
-                    "subscribe": False,
-                    "listChanged": False,
-                },
-                "prompts": {
-                    "listChanged": False,
-                },
-            },
-            "serverInfo": {
-                "name": "contextd",
-                "title": "contextd",
-                "version": _version(),
-            },
-            "instructions": (
-                "contextd exposes deterministic, file-backed workspace context. "
-                "Search results are advisory; context artifacts and contracts are canonical."
-            ),
+            "capabilities": _legacy_capabilities(),
+            "serverInfo": _server_info(),
+            "instructions": SERVER_INSTRUCTIONS,
         })
 
     if method == "notifications/initialized":

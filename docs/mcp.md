@@ -2,12 +2,13 @@
 
 contextd ships a stdlib-only MCP stdio server. It is another adapter over the same deterministic CLI/runtime engine; it does not add a queue, worker runtime, remote transport, or orchestration layer.
 
-The implementation targets the MCP `2025-11-25` stdio flow:
-- stdio transport with newline-delimited JSON-RPC messages.
+The server is dual-era over stdio with newline-delimited JSON-RPC messages:
+- **Modern (`2026-07-28`)**: stateless. Each request carries `io.modelcontextprotocol/protocolVersion` and `io.modelcontextprotocol/clientCapabilities` in `params._meta`. `server/discover` reports supported versions and capabilities. Results carry `resultType: "complete"` and `_meta["io.modelcontextprotocol/serverInfo"]`; list/read results also carry `ttlMs` and `cacheScope`. An unsupported version returns `-32022` (`UnsupportedProtocolVersion`) with the supported list.
+- **Legacy (`2025-11-25`, `2025-06-18`)**: clients open with `initialize` / `notifications/initialized`, and `ping` stays available.
 - server capabilities: tools, read-only resources, and prompts.
-- methods: `initialize`, `notifications/initialized`, `tools/list`, `tools/call`, `resources/list`, `resources/read`, `prompts/list`, `prompts/get`.
+- methods: `server/discover` (modern), `initialize` and `ping` (legacy), `tools/list`, `tools/call`, `resources/list`, `resources/read`, `prompts/list`, `prompts/get`.
 
-References: [MCP transports](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) and [MCP tools](https://modelcontextprotocol.io/specification/2025-11-25/server/tools).
+References: [MCP 2026-07-28 versioning and compatibility](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning), [MCP 2026-07-28 changelog](https://modelcontextprotocol.io/specification/2026-07-28/changelog), and [MCP 2025-11-25 transports](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports).
 
 ## Start the Server
 

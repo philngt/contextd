@@ -4,6 +4,29 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased — Runtime compatibility (2026-12)
+
+### Fixed
+
+- Subagent trace hook: Claude Code v2.1.63 renamed the subagent tool from `Task`
+  to `Agent`, so `scripts/emit_trace.py` silently wrote no traces. The hook now
+  accepts both names, reads wrapped `tool_response` objects, and the shipped
+  `.claude/settings.json` matcher is `Agent|Task`.
+- MCP server: `_meta` in request params (for example `progressToken`) is treated
+  as protocol metadata instead of being rejected as an unsupported argument.
+
+### Changed
+
+- MCP server is dual-era: it serves stateless MCP `2026-07-28` requests
+  (per-request `_meta`, `server/discover`, `resultType`, `ttlMs`/`cacheScope`,
+  `-32022` for unsupported versions) while keeping the `initialize` handshake for
+  `2025-11-25` and `2025-06-18` clients.
+- `contextd export --runtime cursor` writes `.cursor/rules/contextd.mdc` (Project
+  Rule, `alwaysApply: true`) instead of the legacy `.cursorrules`. An existing
+  `.cursorrules` is left untouched and reported.
+- CI: GitHub Actions bumped to Node 24 majors (Node 20 was removed from hosted
+  runners), OES tests run on Node 24, and Python 3.14 joins the test matrices.
+
 ## Unreleased — Decision-first context
 
 - Add an opt-in manifest-v3 decision-first profile with explicit Strategy/Judgment
