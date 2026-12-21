@@ -72,9 +72,9 @@ class OESContextTests(unittest.TestCase):
     def node(self, node_id):
         return next(n for n in self.graph["nodes"] if n["id"] == node_id)
 
-    def build(self, *, with_oes=True, request=None):
+    def build(self, *, with_oes=True, request=None, task=TASK):
         return engine.build_context_result(
-            TASK, self.root, "default", [], project_dir=self.root,
+            task, self.root, "default", [], project_dir=self.root,
             synapse_as_of=date(2026, 11, 4),
             oes_request=(request or oes_context.OESRequest(
                 graph=GRAPH_PATH, cli=self.cli,
@@ -122,6 +122,11 @@ class OESContextTests(unittest.TestCase):
         self.assertEqual(hashlib.sha256((self.root / GRAPH_PATH).read_bytes()).hexdigest(), citation["graph_hash"])
         self.assertEqual({"structural": "passed", "evidence": "passed", "checked": 1, "skipped": 0}, artifact["oes"]["validation"])
         self.assertEqual([EDGE_ID], artifact["oes"]["matched_edge_ids"])
+        self.assertEqual([{
+            "node_id": "ingest-worker", "field": "id", "term": "ingest-worker",
+            "strategy": "exact_id", "accepted": True,
+        }], artifact["oes"]["matches"])
+        self.assertEqual(["ingest-worker"], citation["matched_node_ids"])
         trace = next(d for d in result.selection_trace["selected_docs"] if d["path"] == doc["path"])
         self.assertEqual(12, trace["oes_score_adjustment"])
         self.assertEqual(doc["oes_evidence"], trace["oes_evidence"])
@@ -144,11 +149,78 @@ class OESContextTests(unittest.TestCase):
         self.assertEqual(0, explained.returncode, explained.stderr or explained.stdout)
         self.assertIn(EDGE_ID, explained.stdout)
         self.assertIn(SOURCE_PATH.as_posix(), explained.stdout)
+        self.assertIn('accepted node="ingest-worker" field=id term="ingest-worker" strategy=exact_id', explained.stdout)
+
+    def test_weak_and_generic_hits_explain_why_no_graph_route_was_taken(self):
+        for task, term, strategy in (
+            ("fix kafka consumer retry duplicate", "retry", "weak"),
+            ("drift-check before continuing implementation", "before", "generic"),
+            ("Investigate ingestion failure", "ingestion", "weak"),
+            ("retry retry before", "retry", "weak"),
+        ):
+            with self.subTest(task=task):
+                plain = self.build(task=task, with_oes=False)
+                result = self.build(task=task)
+                oes = result.artifact["oes"]
+                self.assertEqual([], oes["matched_node_ids"])
+                self.assertEqual([], oes["matched_edge_ids"])
+                self.assertFalse(any(hit["accepted"] for hit in oes["matches"]))
+                self.assertEqual([strategy], [hit["strategy"] for hit in oes["matches"]
+                                               if hit["term"] == term])
+                self.assertEqual(plain.selection_trace, result.selection_trace)
+                self.assertEqual(plain.artifact["referenced_docs"], result.artifact["referenced_docs"])
+                Draft7Validator(self.schema).validate(result.artifact)
+        explained = subprocess.run(
+            [sys.executable, str(ROOT / "scripts/cli.py"), "explain", "fix kafka consumer retry duplicate",
+             "--oes-graph", str(GRAPH_PATH), "--oes-cli", str(self.cli), "--text"],
+            cwd=self.root, capture_output=True, text=True, encoding="utf-8", check=True,
+        )
+        self.assertIn('rejected node="persist-before-ack" field=statement term="retry" strategy=weak',
+                      explained.stdout)
+
+    def test_generic_title_alone_cannot_activate_an_edge(self):
+        self.node("ingest-worker")["properties"]["label"] = "Before"
+        self.save_graph()
+        metadata = self.build(task="before continuing").artifact["oes"]
+        self.assertFalse(metadata["matched_edge_ids"])
+        self.assertTrue(all(hit["strategy"] == "generic" for hit in metadata["matches"]))
+
+    def test_named_identity_or_corroborated_topics_can_seed_one_node(self):
+        for task, strategy, hits in (
+            ("Investigate telemetry INGESTION worker", "exact_name", [("label", "Telemetry ingestion worker")]),
+            ("Investigate worker telemetry", "corroborated", [("id", "worker"), ("label", "telemetry")]),
+        ):
+            with self.subTest(task=task):
+                result = self.build(task=task)
+                oes = result.artifact["oes"]
+                self.assertEqual([{
+                    "node_id": "ingest-worker", "field": field, "term": term,
+                    "strategy": strategy, "accepted": True,
+                } for field, term in hits], oes["matches"])
+                self.assertEqual([EDGE_ID], oes["matched_edge_ids"])
+                self.assertEqual(12, next(d["oes_score_adjustment"] for d in
+                                          result.selection_trace["selected_docs"] if d.get("oes_evidence")))
+        # A partial hit on each endpoint is not corroboration on either one.
+        result = self.build(task="Investigate ingestion retry")
+        self.assertEqual([], result.artifact["oes"]["matched_node_ids"])
+        self.assertEqual(2, len(result.artifact["oes"]["matches"]))
+
+    def test_match_trace_does_not_expose_credentials_or_use_evidence_as_a_seed(self):
+        self.node("ingest-worker")["properties"]["label"] = "Telemetry api_key=PrivateValue"
+        self.save_graph()
+        for task in ("privatevalue", "password=retry", "accepted persistence"):
+            with self.subTest(task=task):
+                metadata = self.build(task=task).artifact["oes"]
+                self.assertEqual([], metadata["matches"])
+        artifact = self.build().artifact
+        artifact["oes"]["matches"][0]["accepted"] = "yes"
+        self.assertFalse(Draft7Validator(self.schema).is_valid(artifact))
 
     def test_repeated_builds_are_deterministic_and_graph_changes_rotate_identity(self):
         first, second = self.build(), self.build()
         self.assertEqual(first.artifact["contextPack"]["packKey"], second.artifact["contextPack"]["packKey"])
         self.assertEqual(first.selection_trace, second.selection_trace)
+        self.assertEqual(first.artifact["oes"]["matches"], second.artifact["oes"]["matches"])
         self.graph["edges"][0].update({"assertionStatus": "hypothesis", "confidence": 0.45,
                                       "validFrom": "2026-01-01", "validTo": "2026-12-31",
                                       "properties": {"scope": "consumer-persistence"}})

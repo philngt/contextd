@@ -34,6 +34,8 @@ def render_markdown(artifact: Dict) -> str:
         f"- **Context Pack**: `{artifact['contextPack']['packKey']}` "
         f"({artifact['contextPack']['status']})",
     ]
+    if artifact.get("topology_run_id"):
+        lines.append(f"- **Topology run**: `{artifact['topology_run_id']}`")
     synapse_ref = artifact.get("synapse") or {}
     if synapse_ref.get("synapse_hash"):
         lines.append(

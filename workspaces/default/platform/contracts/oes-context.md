@@ -64,3 +64,29 @@ approve claims or write canonical workspace knowledge.
 - [Citation format](citation-format.md)
 - [Synapse source and projection contract](synapse-node-edge-schema.md)
 - [Graph authoring boundary](graph-authoring.md)
+
+## Match and topology review contract
+
+- For an explicit graph, `oes.matches[]` records the node ID, matched field,
+  term, strategy and acceptance flag. Full identifiers and names or
+  corroborating topical terms can seed one-hop selection. A weak or generic
+  hit alone must remain inspectable without activating an edge. Matching,
+  validated citations, final document selection and usefulness are separate
+  observations.
+- Only explicit recording may persist history. A run belongs to one resolved
+  project, knowledge root and workspace. Its ID is independent of task, pack
+  and Synapse identity. A recorded context exposes `topology_run_id`.
+  Preview and explain remain free of history writes.
+- Preserve the final per-build selection, ordinal drops, static inputs,
+  governance counters, projected node states, assertions, source hashes and
+  citation-to-match references. Golden results own their selected paths.
+  Do not reconstruct them by joining unrelated children of a build.
+- Feedback identifies one observed path and run, its source hash, rating,
+  origin and timestamp. Only a selected document can be useful or irrelevant.
+  Missing applies to a dropped candidate. Replaying the same observation
+  must not inflate counts. Keep agent and human assessments separate.
+- Persist metadata only. Exclude prompts, matched text, document bodies,
+  quoted excerpts, absolute root paths and unrestricted comments. Keep this
+  history outside governed knowledge. Export OES needs and inventory for
+  review. Feedback cannot publish an assertion, change a graph or make a
+  historical observation true of another revision.

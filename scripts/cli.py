@@ -31,6 +31,7 @@ import cmd_explain  # noqa: E402
 import cmd_pack_validate  # noqa: E402
 import cmd_policy_check  # noqa: E402
 import cmd_eval  # noqa: E402
+import cmd_topology  # noqa: E402
 import cmd_mcp_config  # noqa: E402
 from lib import contextd_resolver  # noqa: E402
 import mcp_server  # noqa: E402
@@ -134,6 +135,12 @@ COMMANDS = {
         "admin",
         "maintainer",
         advanced=True,
+    ),
+    "feedback": CommandMeta(
+        "feedback", "Rate a document in a recorded context build", "admin", "maintainer",
+    ),
+    "topology": CommandMeta(
+        "topology", "Review local history or export OES inputs", "admin", "maintainer",
     ),
     "eval": CommandMeta(
         "eval",
@@ -405,6 +412,7 @@ def _context_cmd(args) -> int:
         fmt=args.format,
         materialize=not args.no_materialize,
         output_dir=args.output_dir,
+        record=args.record,
         support_request=decision_context.request_from_args(args),
         oes_request=oes_context.request_from_args(args),
     )
@@ -602,6 +610,8 @@ def _eval_cmd(args) -> int:
         fmt=args.format,
         output=args.output,
         as_of=args.as_of,
+        oes_request=oes_context.request_from_args(args),
+        record=args.record,
     )
 
 
@@ -735,6 +745,8 @@ def main() -> int:
                            help="Do not write .contextd/context artifacts")
     p_context.add_argument("--preview", dest="no_materialize", action="store_true",
                            help="Preview stdout only; alias for --no-materialize")
+    p_context.add_argument("--record", action="store_true",
+                           help="Save this build for local topology review and feedback")
     decision_context.add_arguments(p_context)
     oes_context.add_arguments(p_context)
     p_context.set_defaults(func=_context_cmd)
@@ -809,7 +821,11 @@ def main() -> int:
     p_eval.add_argument("--output", default=None, help="Output report path")
     p_eval.add_argument("--as-of", default=None,
                         help="Fallback freshness evaluation date in YYYY-MM-DD format")
+    p_eval.add_argument("--record", action="store_true", help="Record scored results for topology review")
+    oes_context.add_arguments(p_eval)
     p_eval.set_defaults(func=_eval_cmd)
+
+    cmd_topology.add_commands(sub)
 
     # synapse
     p_synapse = sub.add_parser("synapse", help="Build workspace lifecycle graph")
