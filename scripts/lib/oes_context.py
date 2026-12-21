@@ -17,6 +17,7 @@ import subprocess
 import tempfile
 from typing import Dict, Iterable, Mapping, Optional
 
+from .context_defaults import GENERIC_TASK_TERMS
 from .context_security import block_reason, is_relative_to, redact_text
 from .synapse_engine import SourceRecord, resolve_workspace_dir
 
@@ -165,14 +166,14 @@ def _source_snapshots(graph: Dict, root: Path, workspace_dir: Path,
     return sources, payloads
 
 
-def _validator_command(request: OESRequest) -> list:
+def cli_command(request: OESRequest) -> list:
     if request.cli is not None:
         cli = Path(request.cli).expanduser().resolve()
         if not cli.is_file():
             raise ValueError("OES CLI entrypoint does not exist; pass --oes-cli /path/to/bin/oes.mjs")
         node = shutil.which("node")
         if node is None:
-            raise ValueError("OES graph input requires Node.js 20+ on PATH")
+            raise ValueError("OES requires Node.js 20+ on PATH")
         return [node, str(cli)]
     installed = shutil.which("oes")
     if installed is None:
@@ -189,7 +190,7 @@ def _validate(request: OESRequest, graph_bytes: bytes, payloads: Dict,
         or request.timeout_seconds <= 0
     ):
         raise ValueError("OES timeout must be a finite positive number")
-    command = _validator_command(request)
+    command = cli_command(request)
     try:
         with tempfile.TemporaryDirectory(prefix="contextd-oes-") as temp:
             snapshot = Path(temp)
@@ -248,6 +249,49 @@ def _matches(keyword: str, text: str) -> bool:
     return bool(body and re.search(r"(?<!\w)" + body + r"(?!\w)", text, re.IGNORECASE))
 
 
+def _node_matches(node: Dict, task: str, words: list[str]) -> list[Dict]:
+    """Explain a seed once per distinct term, preferring named identities."""
+    if node["type"] in ("Source", "Evidence"):
+        return []
+    props = node.get("properties") or {}
+    hits = {}
+    for field in ("id", *NODE_TEXT_FIELDS):
+        value = node["id"] if field == "id" else props.get(field)
+        if not isinstance(value, str) or not value.strip():
+            continue
+        # Redact before splitting fields so an isolated credential value cannot
+        # escape the assignment-based redactor in a term-only explanation.
+        value, findings = redact_text(value)
+        named = field in ("name", "label", "title") and (
+            set(re.findall(r"[^\W_]+", value.lower())) - GENERIC_TASK_TERMS
+        )
+        if not findings and (field == "id" or named) and _matches(value, task):
+            return [{
+                "node_id": node["id"], "field": field, "term": value,
+                "strategy": "exact_id" if field == "id" else "exact_name",
+                "accepted": True,
+            }]
+        for word in words:
+            if word not in hits and _matches(word, value):
+                hits[word] = field
+
+    # Repetition across fields cannot corroborate a keyword. A compound
+    # term such as "ingest-worker" can supply two distinct topical words.
+    topics = {
+        word: set(re.findall(r"[^\W_]+", word)) - GENERIC_TASK_TERMS
+        for word in hits
+    }
+    corroborated = len(set().union(*topics.values())) >= 2
+    return [
+        {
+            "node_id": node["id"], "field": field, "term": word,
+            "strategy": "generic" if not topics[word] else "corroborated" if corroborated else "weak",
+            "accepted": bool(topics[word]) and corroborated,
+        }
+        for word, field in hits.items()
+    ]
+
+
 def _node_ref(node: Dict) -> Dict:
     props = node.get("properties") or {}
     result = {"id": node["id"], "type": node["type"]}
@@ -283,17 +327,15 @@ def load_selection(request: OESRequest, *, wiki_root: Path, workspace: str,
     # OES has now checked the ontology, identities, edges, evidence references,
     # exact source line spans, and any declared source hashes on these bytes.
     nodes = {node["id"]: node for node in graph["nodes"]}
-    words = sorted({word for word in keywords if isinstance(word, str) and word})
-    matched = set()
-    for node in nodes.values():
-        if node["type"] in ("Source", "Evidence"):
-            continue
-        props = node.get("properties") or {}
-        text = "\n".join([node["id"]] + [
-            props[field] for field in NODE_TEXT_FIELDS if isinstance(props.get(field), str)
-        ])
-        if any(_matches(word, text) for word in words) or _matches(node["id"], task):
-            matched.add(node["id"])
+    task, findings = redact_text(task)
+    words = sorted({word.lower() for word in keywords if isinstance(word, str) and word})
+    if findings:
+        words = [word for word in words if _matches(word, task)]
+    matches = [
+        hit for node_id in sorted(nodes)
+        for hit in _node_matches(nodes[node_id], task, words)
+    ]
+    matched = {hit["node_id"] for hit in matches if hit["accepted"]}
     graph_hash = hashlib.sha256(graph_bytes).hexdigest()
     graph_id = graph["metadata"]["id"]
     citations, matched_edges = {}, []
@@ -341,7 +383,7 @@ def load_selection(request: OESRequest, *, wiki_root: Path, workspace: str,
         "template": graph["template"],
         "ontology_version": graph["metadata"].get("ontologyVersion"),
         "validation": validation, "matched_node_ids": sorted(matched),
-        "matched_edge_ids": matched_edges,
+        "matched_edge_ids": matched_edges, "matches": matches,
     })
     return OESSelection(metadata, dict(sorted(citations.items())))
 

@@ -15,7 +15,7 @@ has no Node.js or OES dependency.
 Use Python 3.10+ and Node.js 20+ (CI runs Node.js 24). These commands assume you are in a source
 checkout of contextd and clone OES beside it. OES must support `check-graph
 --with-evidence --json`; the integration tests pin OES commit
-`4ca3f62432099091ecd6a109c053bf83292534c0`.
+`87a5eb36157fe53670898b14964d3b0e7ca04e86`.
 
 ```bash
 python3 -m pip install -e .
@@ -78,10 +78,13 @@ The source graph and workspace documents are not modified by the build.
 3. It invokes the configured OES CLI with `check-graph --with-evidence
    --warnings-as-errors --json` against that snapshot. A failed or incomplete
    check stops the requested build before materialization.
-4. Task keywords match semantic node IDs or their `label`, `name`, `title`,
-   `statement` and `summary` fields. Source URIs and evidence excerpts are not
-   matching seeds. Incident edges one hop from matching nodes route the task
-   to the documents cited by their Evidence nodes.
+4. Prefer a complete ID or a full non-generic label, name or title.
+   Otherwise require two distinct topical words on the same semantic node.
+   IDs, labels, names, titles, statements and summaries can corroborate a
+   match. Source and Evidence nodes never seed selection. Each attempt in
+   `oes.matches` preserves the node, field, term, acceptance flag and strategy
+   (`exact_id`, `exact_name`, `corroborated`, `generic` or `weak`). Only accepted
+   seeds can route the task one hop to a cited document.
 5. Those documents enter the ordinary ranking pipeline. A document receives
    one bounded OES score contribution, even if many assertions cite it;
    existing category limits and the seven-document limit still apply.
@@ -147,20 +150,30 @@ Source documents remain authoritative inputs; the resulting context is a
 derived artifact. No claim approval, workspace write, graph merge or inference
 step is performed by this integration.
 
+## Topology review
+
+The [feedback loop](topology-review.md) connects recorded builds, semantic
+matches, selected citations, ratings and independent golden results. Use
+`topology --format recommend` with an OES CLI supporting `recommend-topology`.
+
 ## Verification
 
 Install the test extra and point the dedicated suite at a real OES checkout:
 
 ```bash
 python3 -m pip install -e ".[test]"
-OES_CLI="$(pwd)/../oes/bin/oes.mjs" python3 scripts/test_oes_context.py
+export OES_CLI="$(pwd)/../oes/bin/oes.mjs"
+python3 scripts/test_oes_context.py
+python3 scripts/test_oes_eval.py
+python3 scripts/test_topology.py
+python3 scripts/test_topology_cli.py
 ```
 
 The suite compares baseline and graph-assisted selection, runs the real OES
 validator, checks JSON and both Markdown outputs, exercises invalid graphs and
 source evidence, and verifies workspace boundaries, determinism, source
 snapshot coherence and budget handling. CI checks out the pinned OES commit
-and runs this suite with Node.js 20 on the supported Python test matrix.
+and runs this suite with Node.js 24 on the supported Python test matrix.
 
 The suite reports a skip when no local OES checkout is available and `OES_CLI`
 is unset. CI supplies the path explicitly, so a missing validator is a test

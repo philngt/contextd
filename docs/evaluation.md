@@ -28,6 +28,19 @@ Fields:
   correct output is a gap, not unrelated documents
 - `policy_expectation`: expected governance status, usually `ok`
 
+### OES edge expectations
+
+Use `eval --golden --oes-graph <graph> --oes-cli <entrypoint>` to exercise
+graph-assisted selection. Optional arrays `expected_oes_edges` and
+`forbidden_oes_edges` name edge IDs in the citations of the final selected
+documents. A nonempty array requires a graph. Compare `matched_edge_ids` and
+`selected_edge_ids` to diagnose an edge whose document lost a budget slot.
+
+With `--record`, each complete evaluation contributes one local observation
+to [topology review](topology-review.md). A scored failure is retained and
+still exits nonzero. A fixture load failure or changed graph prevents recording.
+Graph-assisted and recorded runs require the active workspace throughout.
+
 ### Negative (off-domain) fixtures
 
 Selection quality includes not selecting anything when nothing is relevant.

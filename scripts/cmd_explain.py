@@ -133,6 +133,13 @@ def _render_text(payload: dict) -> str:
             f"Matched nodes: {', '.join(oes['matched_node_ids']) or '(none)'}",
             f"Matched assertions: {', '.join(oes['matched_edge_ids']) or '(none)'}",
         ])
+        for hit in oes.get("matches", []):
+            outcome = "accepted" if hit["accepted"] else "rejected"
+            lines.append(
+                f"- {outcome} node={json.dumps(hit['node_id'], ensure_ascii=False)} "
+                f"field={hit['field']} term={json.dumps(hit['term'], ensure_ascii=False)} "
+                f"strategy={hit['strategy']}"
+            )
     lines.extend(decision_context.render_report(artifact.get("decision_context")))
     lines.extend(["", "## Gaps"])
     if not artifact.get("gaps"):

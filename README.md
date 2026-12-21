@@ -185,6 +185,17 @@ prove the assertion true or approve a pending proposal. Read the
 [runnable integration guide](docs/oes-integration.md) for prerequisites, input
 boundaries, the baseline comparison and verification commands.
 
+### Review the topology over time
+
+Use `context --record` to keep a local, workspace-scoped build history.
+`explain --text` reports accepted and rejected semantic matches.
+`feedback` records a human or agent judgment about a specific document.
+`eval --golden --oes-graph ... --record` tests the actual citations selected.
+Run `contextd topology --format recommend --oes-cli ../oes/bin/oes.mjs` to
+ask OES which data and relationships should support the next review.
+See the [runnable feedback loop](docs/topology-review.md) for an example,
+date filters, privacy boundaries and how ratings change the review.
+
 ## Works With Code Intelligence Tools
 
 Tools such as code graph MCP servers help agents understand code structure: symbols, call paths, routes, dependencies, and blast radius. contextd solves a different layer: it makes agents use the right team knowledge, contracts, policies, workspace boundaries, and task-specific evidence.

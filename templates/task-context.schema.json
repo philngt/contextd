@@ -32,6 +32,11 @@
       "type": "string",
       "format": "date-time"
     },
+    "topology_run_id": {
+      "description": "Workspace-scoped run reference created by an explicit --record request.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$"
+    },
     "task": {
       "type": "string"
     },
@@ -198,6 +203,22 @@
         "matched_edge_ids": {
           "type": "array", "uniqueItems": true,
           "items": { "type": "string", "minLength": 1 }
+        },
+        "matches": {
+          "type": "array",
+          "description": "Semantic seed decisions, including weak and generic hits rejected before routing.",
+          "items": {
+            "type": "object",
+            "required": ["node_id", "field", "term", "strategy", "accepted"],
+            "properties": {
+              "node_id": { "type": "string", "minLength": 1 },
+              "field": { "enum": ["id", "label", "name", "title", "statement", "summary"] },
+              "term": { "type": "string", "minLength": 1 },
+              "strategy": { "enum": ["exact_id", "exact_name", "corroborated", "weak", "generic"] },
+              "accepted": { "type": "boolean" }
+            },
+            "additionalProperties": false
+          }
         },
         "validation": {
           "type": "object",
